@@ -65,6 +65,8 @@ type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 
 /** The studio chrome is drawn at iPad size (1366×1024) and scaled to the window; below this it switches to the phone layout. */
 const DESIGN_W = 1366
+/** Height of the studio's top bar band, in design pixels (the page fits below it). */
+const TOP_BAR = 100
 const DESIGN_H = 1024
 const MIN_CHROME = 0.6
 
@@ -200,12 +202,13 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
     const stage = stageRef.current
     if (!stage) return
     const ro = new ResizeObserver(() => {
-      layoutRef.current = fitLayout(stage.clientWidth, stage.clientHeight, W / H, 14)
+      // Wide layout: the stage runs up under the frosted top bar; the fitted page sits below it.
+      layoutRef.current = fitLayout(stage.clientWidth, stage.clientHeight, W / H, 14, wide ? TOP_BAR * chrome : 0)
       applyView(viewRef.current)
     })
     ro.observe(stage)
     return () => ro.disconnect()
-  }, [W, H, applyView, wide])
+  }, [W, H, applyView, wide, chrome])
 
   // Phone layout: the page fills the space between the top bar and the tool tray.
   useLayoutEffect(() => {
@@ -696,7 +699,7 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
       ref={stageRef}
       className="absolute inset-x-0 touch-none overflow-hidden [-webkit-touch-callout:none]"
       style={{
-        top: wide ? 100 * chrome : compactBars.top,
+        top: wide ? 0 : compactBars.top,
         bottom: wide ? 0 : compactBars.bottom,
         left: !wide && !mirrored ? compactBars.side : 0,
         right: !wide && mirrored ? compactBars.side : 0,
@@ -709,7 +712,10 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
         <img src={page.image} alt={page.title} draggable={false} className="pointer-events-none absolute inset-0 size-full" />
       </div>
       {tool === 'picker' ? (
-        <p aria-hidden className="ll-studio-pill ll-float pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-4 py-3 text-center text-[1.0625rem] font-bold whitespace-nowrap text-ink-deep">
+        <p
+          aria-hidden
+          style={{ top: (wide ? TOP_BAR * chrome : 0) + 12 }}
+          className="ll-studio-pill ll-float pointer-events-none absolute left-1/2 -translate-x-1/2 px-4 py-3 text-center text-[1.0625rem] font-bold whitespace-nowrap text-ink-deep">
           Tap the page to pick up a color
         </p>
       ) : null}
@@ -725,7 +731,11 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
         </div>
       ) : null}
       {toast ? (
-        <div aria-hidden className="ll-paper pointer-events-none absolute inset-x-4 top-4 mx-auto max-w-md px-5 py-3 text-center font-bold text-ink-deep">
+        <div
+          aria-hidden
+          style={{ top: (wide ? TOP_BAR * chrome : 0) + 16 }}
+          className="ll-paper pointer-events-none absolute inset-x-4 mx-auto max-w-md px-5 py-3 text-center font-bold text-ink-deep"
+        >
           {toast}
         </div>
       ) : null}
@@ -760,6 +770,8 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
       {stage}
       {wide ? (
         <>
+          {/* Frosted glass behind the top bar: the page shows through, softly blurred, when it is zoomed under it. */}
+          <div aria-hidden className="ll-studio-frost" style={{ height: (TOP_BAR + 26) * chrome }} />
 
           {/* Top bar, left half */}
           {/* A row, so a wider label pushes its neighbours along instead of sliding under them. */}

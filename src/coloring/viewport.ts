@@ -22,12 +22,16 @@ export const MIN_SCALE = 1
 export const MAX_SCALE = 6
 export const FIT: View = { scale: 1, x: 0, y: 0 }
 
-export function fitLayout(stageW: number, stageH: number, ratio: number, pad = 16): Layout {
+/**
+ * `top`: a band at the top of the stage covered by a see-through bar. The fitted page sits below it
+ * (zoomed in, the page can slide up under the bar).
+ */
+export function fitLayout(stageW: number, stageH: number, ratio: number, pad = 16, top = 0): Layout {
   const availW = Math.max(1, stageW - pad * 2)
-  const availH = Math.max(1, stageH - pad * 2)
+  const availH = Math.max(1, stageH - top - pad * 2)
   const pageW = Math.min(availW, availH * ratio)
   const pageH = pageW / ratio
-  return { stageW, stageH, pageW, pageH, offsetX: (stageW - pageW) / 2, offsetY: (stageH - pageH) / 2 }
+  return { stageW, stageH, pageW, pageH, offsetX: (stageW - pageW) / 2, offsetY: top + (stageH - top - pageH) / 2 }
 }
 
 /** Keep the page covering the middle of the stage so it can't be lost off-screen. */

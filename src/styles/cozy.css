@@ -528,6 +528,20 @@
 
 /* ---------- Coloring studio ---------- */
 .ll-float { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 10px 22px -10px rgb(50 25 10 / 0.55), 0 2px 0 rgb(120 90 50 / 0.1); }
+/* Frosted glass behind the studio's top bar: what's under it (the zoomed page, or the desk) shows
+   through, softly blurred and lightly creamed, and the glass fades out at its bottom edge. */
+.ll-studio-frost {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgb(251 245 232 / 0.5), rgb(251 245 232 / 0.32) 72%, rgb(251 245 232 / 0));
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+}
 .ll-studio-pill { box-sizing: border-box; border-radius: 999px; background: rgb(251 245 232 / 0.96); }
 .ll-ph { font: 600 22px/1 var(--font-display); color: var(--ll-ink); }
 .ll-rack {

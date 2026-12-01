@@ -157,3 +157,16 @@ describe('Cozy Christmas line art', () => {
     console.info(`regions: ${map.count - 1} in ${ms.toFixed(0)} ms; margin region ${map.outer} = ${map.sizes[map.outer]} px`)
   })
 })
+
+describe('fitLayout with a top bar band', () => {
+  it('fits the page below the band, inside the full-height stage', () => {
+    const l = fitLayout(1000, 900, 3 / 4, 0, 100)
+    expect(l.stageH).toBe(900)
+    expect(l.pageH).toBeCloseTo(800)
+    expect(l.offsetY).toBeCloseTo(100)
+  })
+
+  it('without a band, matches the plain fit', () => {
+    expect(fitLayout(1000, 800, 3 / 4, 10, 0)).toEqual(fitLayout(1000, 800, 3 / 4, 10))
+  })
+})
