@@ -208,13 +208,13 @@ function BookPins(d: BookData) {
 
       {locked ? null : (
         <section aria-labelledby="pages-h" className="pointer-events-none inset-0">
-          <ScenePin x={74} y={770}>
+          <ScenePin x={74} y={762}>
             <h2 id="pages-h" className="ll-scene-heading font-display text-[54px] leading-none font-semibold">
               Pages
             </h2>
           </ScenePin>
           <ScenePin x={226} y={716} w={1140} h={308}>
-            <div className="ll-strip flex size-full items-start gap-[45px] overflow-x-auto pt-5 pr-8 pl-6">
+            <div className="ll-strip flex size-full items-start gap-[52px] overflow-x-auto pt-5 pr-8 pl-10">
               {d.pages.map(({ page, state }, i) => (
                 <PaperPage
                   key={page.id}
@@ -223,8 +223,8 @@ function BookPins(d: BookData) {
                   state={state}
                   colorUrl={d.thumbs.get(`${book.id}:${page.id}`)}
                   tape={TAPES[i % TAPES.length]}
-                  stickerSize={64}
-                  className="h-[272px] w-[208px] shrink-0 !p-2.5"
+                  stickerSize={56}
+                  className="h-[236px] w-[180px] shrink-0 !p-2"
                 />
               ))}
             </div>

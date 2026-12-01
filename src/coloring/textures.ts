@@ -53,9 +53,9 @@ function grain(kind: Texture): Uint8ClampedArray {
   if (cached) return cached
   const a = new Uint8ClampedArray(TILE * TILE)
   if (kind === 'crayon') {
-    // Coarse, waxy: most of the page catches color, with clumpy gaps.
+    // Waxy and mostly solid, with a light paper grain (no big white gaps).
     const n = noise([48, 96, 192])
-    for (let i = 0; i < a.length; i++) a[i] = Math.max(0, Math.min(1, (n[i] - 0.36) * 4.2)) * 255
+    for (let i = 0; i < a.length; i++) a[i] = (0.74 + 0.26 * Math.max(0, Math.min(1, (n[i] - 0.3) * 2.6))) * 255
   } else if (kind === 'pencil') {
     // Fine and lighter: soft grain with more paper showing.
     const n = noise([96, 192, 256])

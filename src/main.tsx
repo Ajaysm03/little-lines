@@ -20,8 +20,10 @@ import { StickersScreen } from './screens/StickersScreen'
 import { WelcomeScreen } from './screens/WelcomeScreen'
 
 // Heavier screens load on first use: the flip book, the coloring editor, and the owner console.
-const ReaderScreen = lazy(() => import('./screens/ReaderScreen').then((m) => ({ default: m.ReaderScreen })))
-const ColorScreen = lazy(() => import('./screens/ColorScreen').then((m) => ({ default: m.ColorScreen })))
+const loadReader = () => import('./screens/ReaderScreen')
+const loadColor = () => import('./screens/ColorScreen')
+const ReaderScreen = lazy(() => loadReader().then((m) => ({ default: m.ReaderScreen })))
+const ColorScreen = lazy(() => loadColor().then((m) => ({ default: m.ColorScreen })))
 const AdminLayout = lazy(() => import('./admin/AdminLayout').then((m) => ({ default: m.AdminLayout })))
 const AdminOverview = lazy(() => import('./admin/OverviewScreen').then((m) => ({ default: m.OverviewScreen })))
 const AdminAudit = lazy(() => import('./admin/AuditScreen').then((m) => ({ default: m.AuditScreen })))
@@ -38,8 +40,17 @@ const AdminBookPreview = lazy(() => import('./admin/AdminBookPreview').then((m) 
 const KitScreen = import.meta.env.DEV ? lazy(() => import('./screens/KitScreen').then((m) => ({ default: m.KitScreen }))) : null
 
 function Loading({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<Splash />}>{children}</Suspense>
+  return <Suspense fallback={<Splash message="Getting things ready…" />}>{children}</Suspense>
 }
+
+// Fetch the reader and the coloring studio in the background once the app is idle, so opening a book
+// or a page doesn't stop on a loading screen.
+const preload = () => {
+  void loadReader()
+  void loadColor()
+}
+if ('requestIdleCallback' in window) window.requestIdleCallback(preload, { timeout: 4000 })
+else setTimeout(preload, 2500)
 
 const router = createBrowserRouter([
   {

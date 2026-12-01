@@ -270,7 +270,7 @@ export function ToolRack({
             style={vertical ? { top: 12 + i * 84, [mirrored ? 'right' : 'left']: 0 } : undefined}
           >
             <ToolArt tool={id} color={color} />
-            <span className="ll-tool-label" style={on ? { background: color, color: ink } : undefined}>
+            <span className="ll-tool-label" style={on ? (id === 'eraser' ? { background: '#f0a2aa', color: 'var(--ll-ink)' } : { background: color, color: ink }) : undefined}>
               {TOOLS[id].label}
             </span>
           </button>

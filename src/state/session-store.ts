@@ -90,23 +90,29 @@ export const useSession = create<SessionState>((set, get) => ({
       const p = list.find((x) => x.id === stored.profileId)
       return p && !p.pinHash ? p.id : null
     }
+    // Open straight away from this device's copy of the signed-in family (no waiting on the
+    // network), then confirm with the server in the background. If the server says the sign-in has
+    // ended, the app signs out as before.
+    const local = stored ? await accounts.getAccount(stored.accountId) : null
+    if (local) {
+      set({ status: 'signed-in', account: local, profileId: await restoreProfile(local.id) })
+      void useLibrary.getState().load(local.id)
+    }
     try {
       const { data, error } = await authClient.getSession()
       if (error && error.status !== 401) throw error
       if (!data) {
         writeSession(null)
         startSync(null)
-        set({ status: 'signed-out', account: null, profileId: null })
+        set({ status: 'signed-out', account: null, profileId: null, parentUnlockedUntil: 0 })
         return
       }
-      await enter(set, restoreProfile)
+      // Keep the child who is coloring now (they may have switched while this was checking).
+      await enter(set, local ? async (id) => (id === local.id ? get().profileId : null) : restoreProfile)
     } catch {
       // Offline: carry on with this device's copy of the last signed-in family.
-      const account = stored ? await accounts.getAccount(stored.accountId) : null
-      if (!account) return set({ status: 'signed-out' })
-      set({ status: 'signed-in', account, profileId: await restoreProfile(account.id) })
-      void useLibrary.getState().load(account.id)
-      startSync(account.id)
+      if (!local) return set({ status: 'signed-out' })
+      startSync(local.id)
     }
   },
 

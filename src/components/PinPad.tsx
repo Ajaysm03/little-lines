@@ -19,11 +19,13 @@ interface PinPadProps {
   headingLevel?: 1 | 2
   /** Move focus to the heading when the PIN pad appears (it replaced other content). */
   focusHeading?: boolean
+  /** Leave out the heading and subtitle (the screen shows its own beside the keypad). */
+  bare?: boolean
 }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'] as const
 
-export function PinPad({ title, subtitle, mode = 'verify', onSubmit, accent, className, headingLevel = 2, focusHeading }: PinPadProps) {
+export function PinPad({ title, subtitle, mode = 'verify', onSubmit, accent, className, headingLevel = 2, focusHeading, bare }: PinPadProps) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (focusHeading) headingRef.current?.focus()
@@ -95,14 +97,16 @@ export function PinPad({ title, subtitle, mode = 'verify', onSubmit, accent, cla
 
   return (
     <div className={cn('flex flex-col items-center text-center', className)}>
-      <Heading ref={headingRef} tabIndex={-1} className="font-display text-title font-semibold text-ink outline-none">
-        {heading}
-      </Heading>
-      {subtitle && !(mode === 'create' && first !== null) ? (
-        <p className="mt-1 max-w-xs text-graphite">{subtitle}</p>
-      ) : null}
+      {bare ? null : (
+        <>
+          <Heading ref={headingRef} tabIndex={-1} className="font-display text-title font-semibold text-ink outline-none">
+            {heading}
+          </Heading>
+          {subtitle && !(mode === 'create' && first !== null) ? <p className="mt-1 max-w-xs text-graphite">{subtitle}</p> : null}
+        </>
+      )}
 
-      <div key={shakeKey} className={cn('mt-6 flex gap-4', shakeKey > 0 && 'animate-shake')} aria-hidden>
+      <div key={shakeKey} className={cn('flex gap-4', !bare && 'mt-6', shakeKey > 0 && 'animate-shake')} aria-hidden>
         {[0, 1, 2, 3].map((i) => (
           <span key={i} className={cn('ll-pin-dot', i < pin.length && 'll-pin-dot-on')} style={i < pin.length && accent ? { background: accent } : undefined} />
         ))}

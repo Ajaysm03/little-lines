@@ -135,12 +135,12 @@ function Reader({ book }: { book: Book }) {
       {isSnowyBook(book) && snowOn ? <Snowfall className="-z-10 opacity-70" /> : null}
       {fireplace ? <div aria-hidden className="ll-fire-glow" /> : null}
 
-      <header className="flex shrink-0 items-center justify-between gap-3 px-3 pt-3 sm:px-6 sm:pt-5 [@media(max-height:560px)]:pt-2">
+      <header className="relative flex shrink-0 items-center justify-between gap-3 px-3 pt-3 sm:px-6 sm:pt-4 [@media(max-height:560px)]:pt-2">
         <ClayLink to={`/books/${book.id}`} className="min-w-0 max-sm:min-h-14 !pl-5 sm:!pr-8 sm:text-[1.5rem]" aria-label={`Close ${book.title}`}>
           <ArrowLeft className="size-6 shrink-0" strokeWidth={2.6} aria-hidden />
           <span className="hidden truncate sm:inline">{book.title}</span>
         </ClayLink>
-        <p className="ll-pill hidden min-w-0 truncate md:block" aria-hidden>
+        <p className="ll-pill absolute top-3 left-1/2 hidden max-w-[40%] -translate-x-1/2 truncate sm:top-4 md:block" aria-hidden>
           {positionLabel(book, visible) || book.title}
         </p>
         <div className="flex shrink-0 items-center gap-3">
@@ -186,9 +186,12 @@ function Reader({ book }: { book: Book }) {
       </div>
 
       <footer className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
-        <div className="mx-auto flex max-w-4xl items-center justify-center gap-3">
+        {/* One row on wide screens (color buttons and the page strip side by side) so the book gets the
+            height; it wraps to two rows when there isn't room. */}
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-8 gap-y-2">
+        <div className="flex min-w-0 max-w-full items-center justify-center gap-3">
           <TurnButton side="prev" placement="inline" disabled={atStart || riffling} onClick={() => flip.current?.prev()} />
-          <div className="flex min-h-[4.5rem] min-w-0 flex-1 flex-wrap items-center justify-center gap-3 [@media(max-height:560px)]:min-h-14">
+          <div className="flex min-h-[4.5rem] min-w-0 flex-wrap items-center justify-center gap-3 [@media(max-height:560px)]:min-h-14">
             {colorable.length > 0 ? (
               colorable.map((p) => (
                 <ClayButton
@@ -212,8 +215,9 @@ function Reader({ book }: { book: Book }) {
           <TurnButton side="next" placement="inline" disabled={atEnd || riffling} onClick={() => flip.current?.next()} />
         </div>
 
-        {/* Every page, on a strip of washi tape */}
-        <div className="relative mx-auto mt-3 w-fit max-w-full [@media(max-height:560px)]:hidden">
+        {/* Every page, on a strip of washi tape, centered (a flex item sizes to its thumbnails). */}
+        <div className="flex min-w-0 max-w-full justify-center [@media(max-height:560px)]:hidden">
+        <div className="relative max-w-full">
           <Tape variant="rainbow" className="!z-0 !top-1/2 !left-[-1.5rem] !h-11 !w-[calc(100%+3rem)] -translate-y-1/2 -rotate-1 opacity-85" />
           <nav aria-label="Pages" className="ll-strip relative z-10 flex gap-3 overflow-x-auto px-2 pt-3 pb-2">
             {book.pages.map((p, i) => {
@@ -238,6 +242,8 @@ function Reader({ book }: { book: Book }) {
               )
             })}
           </nav>
+        </div>
+        </div>
         </div>
       </footer>
     </main>
