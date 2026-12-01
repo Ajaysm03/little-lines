@@ -1,4 +1,5 @@
-import { Flame, Lock, Plus } from 'lucide-react'
+import { Lock, Plus } from 'lucide-react'
+import { RadioIcon } from '../components/cozy/RadioIcon'
 import { useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import {
@@ -156,7 +157,7 @@ export function KitScreen() {
                 Stay in lines
               </span>
               <ClayToggle checked={on} onChange={setOn} labelledBy="kit-lines" />
-              <ClayToggle checked={!on} onChange={(v) => setOn(!v)} label="Fireplace" icon={<Flame className="size-6" />} />
+              <ClayToggle checked={!on} onChange={(v) => setOn(!v)} label="Music" icon={<RadioIcon className="size-6" />} />
               <ClayToggle checked label="Has a PIN" icon={<Lock className="size-5" />} tone={{ on: 'var(--ll-navy)', onDk: 'var(--ll-navy-dk)' }} onChange={() => {}} />
             </div>
             <CrayonProgress label="Pages finished" value={1} max={4} valueText="1 of 4 pages" />

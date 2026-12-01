@@ -187,16 +187,16 @@ function FridgePins(d: FridgeData) {
   if (layout !== 'scene') return null
   return (
     <>
-      <ScenePin x={400} y={52} w={452}>
+      <ScenePin x={400} y={52} w={452} dock="top">
         <PaperCard flat tilt={-1.5} className="px-[26px] py-[18px]">
           <h1 className="font-display text-[50px] leading-none font-semibold text-ink">My art</h1>
           <p className="mt-2 text-[18px] leading-[1.25] font-bold text-[#5a4434]">Every page you color gets hung up here.</p>
         </PaperCard>
       </ScenePin>
-      <ScenePin x={392} y={40}>
+      <ScenePin x={392} y={40} dock="top">
         <Magnet color="var(--ll-honey)" />
       </ScenePin>
-      <ScenePin x={826} y={32}>
+      <ScenePin x={826} y={32} dock="top">
         <Magnet color="var(--ll-sky)" />
       </ScenePin>
 

@@ -105,7 +105,7 @@ function HomePins(d: HomeData) {
   if (layout !== 'scene') return null
   return (
     <>
-      <ScenePin x={50} y={48} w={350}>
+      <ScenePin x={50} y={48} w={350} dock="top">
         <Greeting {...d} />
       </ScenePin>
 
@@ -323,7 +323,7 @@ function NewStickers({ profileId, stickers, pinned }: { profileId?: string; stic
   )
   if (!pinned) return card
   return (
-    <ScenePin x={1046} y={40} w={300}>
+    <ScenePin x={1046} y={40} w={300} dock="top">
       {card}
     </ScenePin>
   )

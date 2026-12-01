@@ -1,6 +1,7 @@
 import { Delete } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cn } from './ui'
+import { playBoop, playChime, playPop } from '../lib/sounds'
 
 export type PinResult = 'ok' | 'wrong' | 'locked'
 
@@ -38,6 +39,7 @@ export function PinPad({ title, subtitle, mode = 'verify', onSubmit, accent, cla
   const busyRef = useRef(false)
 
   const fail = useCallback((text: string) => {
+    playBoop()
     setMessage(text)
     setShakeKey((k) => k + 1)
     setPin('')
@@ -62,6 +64,7 @@ export function PinPad({ title, subtitle, mode = 'verify', onSubmit, accent, cla
         const result = await onSubmit(value)
         if (result === 'wrong') fail('That PIN isn’t right. Try again.')
         else if (result === 'locked') fail('Too many tries. Wait 30 seconds, then try again.')
+        else playChime()
       } finally {
         busyRef.current = false
         setBusy(false)
@@ -85,8 +88,14 @@ export function PinPad({ title, subtitle, mode = 'verify', onSubmit, accent, cla
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (/^\d$/.test(e.key)) press(e.key)
-      else if (e.key === 'Backspace') press('back')
+      // Typed on a keyboard: the same pops as tapping the keys (taps get theirs from lib/tap-sounds).
+      if (/^\d$/.test(e.key)) {
+        if (!busyRef.current) playPop()
+        press(e.key)
+      } else if (e.key === 'Backspace') {
+        if (!busyRef.current) playPop('low')
+        press('back')
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -127,6 +136,7 @@ export function PinPad({ title, subtitle, mode = 'verify', onSubmit, accent, cla
               onClick={() => press(key)}
               aria-disabled={busy || undefined}
               aria-label={key === 'back' ? 'Delete last digit' : key}
+              data-tap-sound={key === 'back' ? 'low' : undefined}
               className="ll-clay ll-tone-cream ll-clay-round text-[2rem]"
               style={{ ['--d' as string]: '76px' }}
             >

@@ -33,7 +33,8 @@ import type { Book, BookPage } from '../content/books'
 import { getArtwork, saveArtwork } from '../data/artworks'
 import { logEvent } from '../data/events'
 import type { Artwork } from '../data/types'
-import { playCelebration, ScribbleSound, startFireplace } from '../lib/sounds'
+import { playCelebration, ScribbleSound } from '../lib/sounds'
+import { primeMusic, startMusic } from '../lib/music'
 import { useBook, useLibrary } from '../state/library-store'
 import { usePrefs } from '../state/prefs-store'
 import { useSession } from '../state/session-store'
@@ -86,14 +87,14 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
   const setPenOnly = usePrefs((s) => s.setPenOnly)
   const recent = usePrefs((s) => s.recentColors[profileId]) ?? []
   const addRecentColor = usePrefs((s) => s.addRecentColor)
-  const stayInLines = usePrefs((s) => s.stayInLines[profileId] ?? true)
+  const stayInLines = usePrefs((s) => s.stayInLines[profileId] ?? false)
   const setStayInLines = usePrefs((s) => s.setStayInLines)
   const leftHanded = usePrefs((s) => s.leftHanded[profileId] ?? false)
   const setLeftHanded = usePrefs((s) => s.setLeftHanded)
   const drawSounds = usePrefs((s) => s.drawSounds)
   const setDrawSounds = usePrefs((s) => s.setDrawSounds)
-  const fireplace = usePrefs((s) => s.fireplace)
-  const setFireplace = usePrefs((s) => s.setFireplace)
+  const music = usePrefs((s) => s.music)
+  const setMusic = usePrefs((s) => s.setMusic)
   const W = book.pageSize.width
   const H = book.pageSize.height
   const nextPage = book.pages.slice(index + 1).find((p) => p.kind === 'line-art')
@@ -459,7 +460,7 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
     }
   }, [applyView, zoomBy, chooseTool, setToolSetting, profileId])
 
-  useEffect(() => (fireplace ? startFireplace() : undefined), [fireplace])
+  useEffect(() => (music ? startMusic() : undefined), [music])
   useEffect(() => () => scribble.current?.stop(), [])
 
   useEffect(() => {
@@ -649,7 +650,14 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
       ) : null}
       {wide ? null : <MenuToggle label="Stay in lines" hint="Color stays inside the shape you start in" checked={stayInLines} onChange={(v) => setStayInLines(profileId, v)} />}
       <MenuToggle label="Drawing sounds" checked={drawSounds} onChange={setDrawSounds} hint={sound ? undefined : 'Sounds are off in the reader'} />
-      <MenuToggle label="Fireplace sounds" checked={fireplace} onChange={setFireplace} />
+      <MenuToggle
+        label="Music"
+        checked={music}
+        onChange={(on) => {
+          if (on) primeMusic()
+          setMusic(on)
+        }}
+      />
       <MenuToggle label="Left-handed" hint="Tools on the right, colors on the left" checked={leftHanded} onChange={(v) => setLeftHanded(profileId, v)} />
       <MenuToggle label="Pencil only" hint="Fingers and palms won’t draw" checked={penOnly} onChange={setPenOnly} />
       {confirmClear ? (
@@ -748,28 +756,28 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
       <p role="status" className="sr-only">
         {liveText}
       </p>
-      {fireplace ? <div aria-hidden className="ll-fire-glow" /> : null}
       {/* The page stays mounted in the same place in both layouts, so the engine keeps its canvases. */}
       {stage}
       {wide ? (
         <>
 
           {/* Top bar, left half */}
-          <div className="absolute top-0 left-0 z-20" style={{ transform: `scale(${chrome})`, transformOrigin: '0 0' }}>
-            <ClayButton tone="cran" onClick={toBook} disabled={busy} className="!absolute top-5 left-6 !h-16 !pr-6 !pl-4 !text-[27px]">
+          {/* A row, so a wider label pushes its neighbours along instead of sliding under them. */}
+          <div className="absolute top-[18px] left-6 z-20 flex h-[68px] items-center gap-3" style={{ transform: `scale(${chrome})`, transformOrigin: '-24px -18px' }}>
+            <ClayButton tone="cran" onClick={toBook} disabled={busy} className="!h-16 shrink-0 !pr-6 !pl-4 !text-[27px]">
               <ArrowLeft className="size-8" strokeWidth={2.6} aria-hidden /> Book
             </ClayButton>
-            <div className="ll-studio-pill ll-float absolute top-[18px] left-[166px] flex h-[68px] w-[368px] flex-col justify-center px-[26px]">
+            <div className="ll-studio-pill ll-float flex h-[68px] w-[340px] min-w-0 shrink-0 flex-col justify-center px-[26px]">
               <h1 className="truncate font-display text-[28px] leading-none font-semibold text-ink">{page.title}</h1>
               <p className={cn('mt-[5px] flex items-center gap-1 truncate text-[15px] leading-none font-bold', saveState === 'error' ? 'text-error' : 'text-graphite')}>
                 {saveState === 'error' ? <CloudOff className="size-3.5" aria-hidden /> : null}
                 {book.title} · page {index} · {saveText}
               </p>
             </div>
-            <p className="ll-studio-pill ll-float absolute top-[18px] left-[546px] flex h-[68px] w-[178px] items-center justify-center gap-2.5 font-display text-[23px] leading-none font-semibold text-ink-deep">
+            <p className="ll-studio-pill ll-float flex h-[68px] w-[178px] shrink-0 items-center justify-center gap-2.5 font-display text-[23px] leading-none font-semibold text-ink-deep">
               <PctRing pct={pct} /> {pct}% colored
             </p>
-            <div className="ll-studio-pill ll-float absolute top-[18px] left-[744px] flex h-[68px] w-[214px] items-center gap-3 pr-2.5 pl-[18px]">
+            <div className="ll-studio-pill ll-float flex h-[68px] shrink-0 items-center gap-3 pr-2.5 pl-[18px]">
               <span id="cs-lines" className="font-display text-[20px] leading-[1.05] font-semibold text-ink-deep">
                 Stay in
                 <br />
@@ -779,29 +787,30 @@ function Editor({ book, page, index }: { book: Book; page: BookPage; index: numb
             </div>
           </div>
 
-          {/* Top bar, right half */}
-          <div className="absolute top-0 right-0 z-20" style={{ transform: `scale(${chrome})`, transformOrigin: '100% 0' }}>
-            <ClayButton round diameter={60} tone="cream" aria-label="Undo" title="Undo" disabled={!hist.canUndo} onClick={() => engineRef.current?.undo()} className="!absolute top-[22px] right-[334px]">
+          {/* Top bar, right half: a row too, so the buttons keep their spacing whatever the label's width. */}
+          <div className="absolute top-5 right-5 z-20 flex h-16 items-center gap-2.5" style={{ transform: `scale(${chrome})`, transformOrigin: 'calc(100% + 20px) -20px' }}>
+            <ClayButton round diameter={60} tone="cream" aria-label="Undo" title="Undo" disabled={!hist.canUndo} onClick={() => engineRef.current?.undo()}>
               <Undo2 className="size-7" strokeWidth={2.6} aria-hidden />
             </ClayButton>
-            <ClayButton round diameter={60} tone="cream" aria-label="Redo" title="Redo" disabled={!hist.canRedo} onClick={() => engineRef.current?.redo()} className="!absolute top-[22px] right-[264px]">
+            <ClayButton round diameter={60} tone="cream" aria-label="Redo" title="Redo" disabled={!hist.canRedo} onClick={() => engineRef.current?.redo()}>
               <Redo2 className="size-7" strokeWidth={2.6} aria-hidden />
             </ClayButton>
-            <ClayButton
-              ref={moreRef}
-              round
-              diameter={60}
-              tone="cream"
-              aria-label="More"
-              aria-expanded={menuOpen}
-              data-more
-              onClick={() => (menuOpen ? closeMenu(false) : setMenuOpen(true))}
-              className="!absolute top-[22px] right-[194px]"
-            >
-              <Ellipsis className="size-8" strokeWidth={2.6} aria-hidden />
-            </ClayButton>
-            {menu ? <div className="absolute top-24 right-[124px]">{menu}</div> : null}
-            <ClayButton tone="pine" onClick={finish} disabled={!ready || busy} className="!absolute top-5 right-5 !h-16 !w-40 !px-3 text-center !text-[22px] !leading-[1.05]">
+            <span className="relative">
+              <ClayButton
+                ref={moreRef}
+                round
+                diameter={60}
+                tone="cream"
+                aria-label="More"
+                aria-expanded={menuOpen}
+                data-more
+                onClick={() => (menuOpen ? closeMenu(false) : setMenuOpen(true))}
+              >
+                <Ellipsis className="size-8" strokeWidth={2.6} aria-hidden />
+              </ClayButton>
+              {menu ? <div className="absolute top-[74px] -right-[70px]">{menu}</div> : null}
+            </span>
+            <ClayButton tone="pine" onClick={finish} disabled={!ready || busy} className="ml-1 !h-16 min-w-[188px] shrink-0 !gap-2.5 !px-6 !text-[22px] whitespace-nowrap">
               {busy ? null : finished ? <Check className="size-6 shrink-0" strokeWidth={3} aria-hidden /> : <Star className="size-6 shrink-0" fill="currentColor" aria-hidden />}
               {finishLabel}
             </ClayButton>

@@ -175,7 +175,7 @@ function BookPins(d: BookData) {
   const standStyle: CSSProperties = { transform: 'perspective(900px) rotateX(4deg) rotate(-0.6deg)', transformOrigin: '50% 100%' }
   return (
     <>
-      <ScenePin x={44} y={40}>
+      <ScenePin x={44} y={40} dock="top">
         <ClayLink to="/library" tone="cream" size="sm" className="!h-[66px] !pr-[30px] !pl-5 !text-[30px]">
           <ArrowLeft className="size-8" strokeWidth={2.6} aria-hidden /> Library
         </ClayLink>

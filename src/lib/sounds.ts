@@ -212,6 +212,79 @@ export function playCelebration(): void {
   }
 }
 
+// ── Button sounds ───────────────────────────────────────────────────────────
+
+/**
+ * A soft clay "pop" for pressing a clay button: a rounded thump that drops in pitch, with a little
+ * muffled texture, like squishing modelling clay. Pitch wobbles a touch so repeated taps don't sound
+ * mechanical. "low" is for delete/back keys.
+ */
+export function playPop(kind: 'tap' | 'low' = 'tap'): void {
+  const ac = audio()
+  if (!ac) return
+  const t = ac.currentTime
+  const base = (kind === 'low' ? 290 : 430) * (0.96 + Math.random() * 0.08)
+
+  const osc = ac.createOscillator()
+  osc.type = 'sine'
+  osc.frequency.setValueAtTime(base * 1.7, t)
+  osc.frequency.exponentialRampToValueAtTime(base, t + 0.06)
+  const env = ac.createGain()
+  env.gain.setValueAtTime(0.0001, t)
+  env.gain.exponentialRampToValueAtTime(0.26, t + 0.004)
+  env.gain.exponentialRampToValueAtTime(0.0001, t + 0.13)
+  osc.connect(env).connect(ac.destination)
+  osc.start(t)
+  osc.stop(t + 0.15)
+
+  // Texture: a very short, muffled puff of noise.
+  const puff = ac.createBufferSource()
+  puff.buffer = noiseBuffer(ac)
+  const band = ac.createBiquadFilter()
+  band.type = 'bandpass'
+  band.frequency.value = kind === 'low' ? 900 : 1300
+  band.Q.value = 0.9
+  const puffEnv = ac.createGain()
+  puffEnv.gain.setValueAtTime(0.0001, t)
+  puffEnv.gain.exponentialRampToValueAtTime(0.09, t + 0.003)
+  puffEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.04)
+  puff.connect(band).connect(puffEnv).connect(ac.destination)
+  puff.start(t, Math.random() * 0.5)
+  puff.stop(t + 0.05)
+}
+
+function bellNote(ac: AudioContext, freq: number, start: number, length: number, volume: number, type: OscillatorType = 'triangle') {
+  const osc = ac.createOscillator()
+  osc.type = type
+  osc.frequency.value = freq
+  const env = ac.createGain()
+  env.gain.setValueAtTime(0.0001, start)
+  env.gain.exponentialRampToValueAtTime(volume, start + 0.015)
+  env.gain.exponentialRampToValueAtTime(0.0001, start + length)
+  osc.connect(env).connect(ac.destination)
+  osc.start(start)
+  osc.stop(start + length + 0.02)
+}
+
+/** A short, warm "that's right" chime: two rising notes (the PIN was right). */
+export function playChime(): void {
+  const ac = audio()
+  if (!ac) return
+  const t = ac.currentTime + 0.02
+  bellNote(ac, 783.99, t, 0.45, 0.16) // G5
+  bellNote(ac, 1046.5, t + 0.12, 0.7, 0.16) // C6
+  bellNote(ac, 2093, t + 0.12, 0.35, 0.03, 'sine') // a soft sparkle an octave up
+}
+
+/** A soft, friendly "uh-oh": two low falling notes, never harsh (the PIN was wrong). */
+export function playBoop(): void {
+  const ac = audio()
+  if (!ac) return
+  const t = ac.currentTime + 0.02
+  bellNote(ac, 392, t, 0.18, 0.2, 'sine') // G4
+  bellNote(ac, 293.66, t + 0.17, 0.32, 0.2, 'sine') // D4
+}
+
 // ── Drawing sounds ──────────────────────────────────────────────────────────
 
 const SCRIBBLE: Record<string, { type: BiquadFilterType; freq: number; q: number; gain: number }> = {
@@ -276,89 +349,5 @@ export class ScribbleSound {
     }
     this.src = null
     this.gain = null
-  }
-}
-
-// ── Fireplace ───────────────────────────────────────────────────────────────
-
-/**
- * A soft crackling fire: low rumble plus random pops and snaps. Returns a stop
- * function. Browsers may hold audio until the first tap; it starts then.
- */
-export function startFireplace(): () => void {
-  const ac = (() => {
-    try {
-      if (!ctx) {
-        const Ctor = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext
-        if (!Ctor) return null
-        ctx = new Ctor()
-      }
-      return ctx
-    } catch {
-      return null
-    }
-  })()
-  if (!ac) return () => {}
-  let stopped = false
-  const resume = () => void ac.resume()
-  if (ac.state === 'suspended') {
-    resume()
-    window.addEventListener('pointerdown', resume, { once: true })
-  }
-
-  const master = ac.createGain()
-  master.gain.value = 0
-  master.gain.setTargetAtTime(0.5, ac.currentTime, 1.2)
-  master.connect(ac.destination)
-
-  // Rumble: looped brown noise through a low-pass filter.
-  const rumble = ac.createBufferSource()
-  rumble.buffer = noiseBuffer(ac)
-  rumble.loop = true
-  const low = ac.createBiquadFilter()
-  low.type = 'lowpass'
-  low.frequency.value = 260
-  const rumbleGain = ac.createGain()
-  rumbleGain.gain.value = 0.35
-  rumble.connect(low).connect(rumbleGain).connect(master)
-  rumble.start()
-
-  // Crackles: short, bright noise bursts at random moments.
-  let timer = 0
-  const crackle = () => {
-    if (stopped) return
-    const t = ac.currentTime
-    const burst = ac.createBufferSource()
-    burst.buffer = noiseBuffer(ac)
-    burst.playbackRate.value = 1.5 + Math.random() * 2
-    const band = ac.createBiquadFilter()
-    band.type = 'bandpass'
-    band.frequency.value = 1500 + Math.random() * 4000
-    band.Q.value = 1.5
-    const g = ac.createGain()
-    const peak = 0.08 + Math.random() * (Math.random() < 0.15 ? 0.5 : 0.18)
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.004)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.02 + Math.random() * 0.06)
-    burst.connect(band).connect(g).connect(master)
-    burst.start(t, Math.random() * 0.8)
-    burst.stop(t + 0.12)
-    timer = window.setTimeout(crackle, 40 + Math.random() * (Math.random() < 0.3 ? 900 : 260))
-  }
-  crackle()
-
-  return () => {
-    stopped = true
-    clearTimeout(timer)
-    window.removeEventListener('pointerdown', resume)
-    master.gain.setTargetAtTime(0, ac.currentTime, 0.3)
-    setTimeout(() => {
-      try {
-        rumble.stop()
-      } catch {
-        /* already stopped */
-      }
-      master.disconnect()
-    }, 1500)
   }
 }

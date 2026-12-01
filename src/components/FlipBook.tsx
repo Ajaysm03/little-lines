@@ -2,6 +2,7 @@ import { PageFlip, type Orientation } from 'page-flip'
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { PageKind } from '../content/books'
 import { playPageFlip, playRiffle } from '../lib/sounds'
+import { visiblePages } from '../lib/spread'
 import './flipbook.css'
 
 export interface FlipPage {
@@ -160,21 +161,43 @@ export const FlipBook = forwardRef<FlipBookHandle, FlipBookProps>(function FlipB
       swipeDistance: 24,
     })
     book.loadFromHTML(elements)
+
+    // page-flip keeps a lone cover in its half of the spread (front cover on the right, back cover on
+    // the left), which leaves the closed book off-centre. Slide the book so a closed cover sits in
+    // the middle: after it closes, and back again as soon as it starts to open.
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const centreFor = (index: number) => {
+      if (book.getOrientation() !== 'landscape') return 0
+      if (index <= 0) return -pageW / 2
+      return visiblePages({ index, orientation: 'landscape' }, pages.length).length === 1 ? pageW / 2 : 0
+    }
+    const shift = (x: number, animate: boolean) => {
+      host.style.transition = animate && !reduceMotion ? 'transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none'
+      host.style.transform = x ? `translateX(${x}px)` : ''
+    }
+
     book.on('flip', (e) => {
       currentRef.current = e.data
       onFlipRef.current?.({ index: e.data, orientation: book.getOrientation() })
+      shift(centreFor(e.data), true)
     })
     book.on('changeState', (e) => {
-      if (e.data === 'flipping') {
-        if (!riffleRef.current) playPageFlip()
-      } else if (e.data === 'read' && riffleRef.current) {
+      if (e.data === 'flipping' || e.data === 'user_fold') {
+        if (e.data === 'flipping' && !riffleRef.current) playPageFlip()
+        // Opening from a closed cover: move to the spread's place while the cover turns.
+        if (centreFor(currentRef.current) !== 0) shift(0, true)
+      } else if (e.data === 'read') {
+        // Landed (or a drag was let go without turning): settle where this page belongs.
+        shift(centreFor(book.getCurrentPageIndex()), true)
         // Start the next page as soon as this one lands.
-        requestAnimationFrame(() => riffleStep(book))
+        if (riffleRef.current) requestAnimationFrame(() => riffleStep(book))
       }
     })
     book.on('init', (e) => {
       onFlipRef.current?.({ index: e.data.page, orientation: e.data.mode })
+      shift(centreFor(e.data.page), false)
     })
+    book.on('changeOrientation', () => shift(centreFor(book.getCurrentPageIndex()), false))
     bookRef.current = book
 
     return () => {

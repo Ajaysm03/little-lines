@@ -31,8 +31,8 @@ interface PrefsState {
   sound: boolean
   /** Scribble sounds while coloring (needs `sound`). */
   drawSounds: boolean
-  /** A crackling fireplace while reading and coloring. */
-  fireplace: boolean
+  /** Quiet background music while reading and coloring (lib/music). */
+  music: boolean
   /** Falling snow on the snowy scenes (it can be switched off in Grown-ups). */
   snow: boolean
   /** Only the Apple Pencil / stylus draws; fingers move and zoom the page. */
@@ -53,7 +53,7 @@ interface PrefsState {
   colorsTucked: Record<string, boolean>
   setSound(on: boolean): void
   setDrawSounds(on: boolean): void
-  setFireplace(on: boolean): void
+  setMusic(on: boolean): void
   setSnow(on: boolean): void
   setPenOnly(on: boolean): void
   markPenSeen(): void
@@ -71,7 +71,7 @@ export const usePrefs = create<PrefsState>()(
     (set) => ({
       sound: true,
       drawSounds: true,
-      fireplace: false,
+      music: false,
       snow: true,
       penOnly: false,
       penSeen: false,
@@ -83,7 +83,7 @@ export const usePrefs = create<PrefsState>()(
       colorsTucked: {},
       setSound: (sound) => set({ sound }),
       setDrawSounds: (drawSounds) => set({ drawSounds }),
-      setFireplace: (fireplace) => set({ fireplace }),
+      setMusic: (music) => set({ music }),
       setSnow: (snow) => set({ snow }),
       setPenOnly: (penOnly) => set({ penOnly }),
       markPenSeen: () => set({ penSeen: true }),

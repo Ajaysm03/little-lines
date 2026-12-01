@@ -63,7 +63,7 @@ function apiDevServer(): Plugin {
           globPatterns: ['**/*.{js,mjs,css,html,svg,png,webp,woff2,mp3}'],
           // PDF import and the owner console (owner only, online anyway) and rarely used font subsets
           // still load online; leaving them out keeps the offline cache small on tablets.
-          globIgnores: ['**/pdf*.{js,mjs}', '**/ImportScreen-*.js', '**/{Admin*,OverviewScreen,AuditScreen,BookChips,BookDetailsFields,format}-*.js', '**/*-cyrillic*.woff2', '**/*-vietnamese*.woff2', '**/*-greek*.woff2', 'scenes/**/!(*-1200).webp'],
+          globIgnores: ['**/pdf*.{js,mjs}', '**/ImportScreen-*.js', '**/{Admin*,OverviewScreen,AuditScreen,BookChips,BookDetailsFields,format}-*.js', '**/*-cyrillic*.woff2', '**/*-vietnamese*.woff2', '**/*-greek*.woff2', 'scenes/**/!(*-1200).webp', 'music/**'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: '/index.html',
           // Sign-in redirects (Google, password reset links) must reach the server, not the cached app.
@@ -72,6 +72,13 @@ function apiDevServer(): Plugin {
           // Pages of books the owner published. Their URLs include the book's version, so a cached
           // image never goes stale: an edited book gets new URLs. Kept so opened books work offline.
           runtimeCaching: [
+            // Background music: too big for the install cache. The app fetches each file whole into this
+            // cache the first time music plays (lib/music), and players' range requests are answered from it.
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith('/music/'),
+              handler: 'CacheFirst',
+              options: { cacheName: 'music', rangeRequests: true, cacheableResponse: { statuses: [200] } },
+            },
             // The sharp 2000 px scene pictures for big screens: cached the first time each one shows, and
             // refreshed in the background so redrawn scenes reach devices. The 1200 px copies are in the
             // offline cache, and screens fall back to them.

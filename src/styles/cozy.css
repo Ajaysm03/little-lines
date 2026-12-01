@@ -350,24 +350,21 @@
   .ll-who { transition: none; }
 }
 
-/* ---------- Contained scenes: the whole picture, edges filled with a soft copy ---------- */
-.ll-scene-backdrop {
-  position: absolute;
-  inset: -40px;
-  background-position: center;
-  background-size: cover;
-  filter: blur(22px) saturate(1.05) brightness(0.92);
-}
-.ll-scene-stage-contained { overflow: hidden; box-shadow: 0 0 60px rgb(40 20 5 / 0.25); }
+/* ---------- Pinned scenes: the picture's edge colors fill strips beside it (see Scene) ---------- */
+.ll-scene-edge { position: absolute; pointer-events: none; }
+.ll-scene-feather { position: absolute; pointer-events: none; }
+[data-scene-dock='top'] { translate: 0 var(--dock-top, 0px); }
 
 /* ---------- Clay tab bar ---------- */
 .ll-tab-pin {
   align-items: flex-start;
-  padding: 26px 0 0;
+  gap: 10px;
+  padding: 26px 10px 0;
   border-radius: 30px;
-  font-size: 31px;
+  font-size: 28px;
+  white-space: nowrap;
 }
-.ll-tab-pin .ll-tab-icon { width: 36px; height: 36px; }
+.ll-tab-pin .ll-tab-icon { width: 32px; height: 32px; }
 .ll-tab-fixed {
   flex: 1 1 0;
   max-width: 9.5rem;
@@ -446,13 +443,6 @@
   font: 600 1.5rem/1 var(--font-display);
   white-space: nowrap;
   box-shadow: inset 0 4px 2px rgb(255 255 255 / 0.45), inset 0 -5px 6px rgb(0 0 0 / 0.1), 0 5px 0 #cdb68f, 0 14px 20px -10px rgb(50 25 10 / 0.5);
-}
-.ll-fire-glow {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(circle at 6% 2%, rgb(255 186 92 / 0.38), rgb(255 186 92 / 0) 42%);
 }
 
 /* ---------- The fridge (My art) ---------- */
@@ -541,15 +531,31 @@
 .ll-studio-pill { box-sizing: border-box; border-radius: 999px; background: rgb(251 245 232 / 0.96); }
 .ll-ph { font: 600 22px/1 var(--font-display); color: var(--ll-ink); }
 .ll-rack {
+  /* A cream pocket the tools are tucked into: it sits in front of them and hides their back ends.
+     Same cream and clay finish as the cream buttons. Taps go through it to the tools. */
   position: absolute;
+  z-index: 2;
   top: 0;
-  width: 64px;
+  width: 90px;
   height: 690px;
   pointer-events: none;
-  border-radius: 24px;
-  background: linear-gradient(90deg, #cf9a69, #b07646 55%, #8e5a33);
-  box-shadow: inset 0 3px 2px rgb(255 255 255 / 0.3), inset 0 -6px 8px rgb(0 0 0 / 0.18), 0 14px 24px -10px rgb(40 20 5 / 0.6);
+  border-radius: 30px;
+  background: #f6ebd6;
+  box-shadow:
+    inset 0 5px 3px rgb(255 255 255 / 0.55),
+    inset 0 -7px 7px rgb(0 0 0 / 0.1),
+    0 6px 0 #cdb68f,
+    0 16px 22px -10px rgb(50 25 10 / 0.55),
+    10px 0 12px -8px rgb(50 25 10 / 0.35);
 }
+.ll-rack::after {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border: 2px dashed rgb(205 182 143 / 0.75);
+  border-radius: 22px;
+}
+.ll-rack-mirror { box-shadow: inset 0 5px 3px rgb(255 255 255 / 0.55), inset 0 -7px 7px rgb(0 0 0 / 0.1), 0 6px 0 #cdb68f, 0 16px 22px -10px rgb(50 25 10 / 0.55), -10px 0 12px -8px rgb(50 25 10 / 0.35); }
 .ll-tool { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ll-tool .ll-tool-art { display: block; flex: none; filter: drop-shadow(0 6px 5px rgb(50 25 10 / 0.42)); transition: transform 0.22s cubic-bezier(0.2, 1.2, 0.4, 1); }
 .ll-tool:hover .ll-tool-art { filter: drop-shadow(0 9px 7px rgb(50 25 10 / 0.45)); }
@@ -568,6 +574,10 @@
 .ll-tool-v.ll-tool-on .ll-tool-art { transform: translateX(34px); }
 .ll-tool-v.ll-tool-on .ll-tool-label { transform: translateX(34px) scale(1.08); }
 .ll-tool-v.ll-tool-mirror { flex-direction: row-reverse; }
+/* Side rack names stay hidden until wanted (see ToolRack): a fade-in, a pause, then a slower fade-out. */
+.ll-tool-v .ll-tool-label { opacity: 0; transition: transform 0.2s ease, opacity 0.6s ease; }
+.ll-rack-intro .ll-tool-v .ll-tool-label,
+.ll-tool-v.ll-tool-named .ll-tool-label { opacity: 1; transition: transform 0.2s ease, opacity 0.18s ease; }
 .ll-tool-v.ll-tool-mirror .ll-tool-art { margin-left: 0; margin-right: 20px; transform: scaleX(-1); }
 .ll-tool-v.ll-tool-mirror.ll-tool-on .ll-tool-art { transform: scaleX(-1) translateX(34px); }
 .ll-tool-v.ll-tool-mirror.ll-tool-on .ll-tool-label { transform: translateX(-34px) scale(1.08); }
@@ -634,7 +644,7 @@
 .ll-toggle-mini .ll-toggle-knob { width: 38px; height: 38px; top: 6px; left: 6px; }
 .ll-toggle-mini[aria-checked='true'] .ll-toggle-knob, .ll-toggle-mini[aria-pressed='true'] .ll-toggle-knob { left: 48px; }
 @media (prefers-reduced-motion: reduce) {
-  .ll-tool .ll-tool-art, .ll-tool-label, .ll-panel { transition: none; }
+  .ll-tool .ll-tool-art, .ll-tool-label, .ll-panel, .ll-tool-v .ll-tool-label, .ll-tool-v.ll-tool-named .ll-tool-label, .ll-rack-intro .ll-tool-v .ll-tool-label { transition: none; }
 }
 .ll-rise { animation: ll-rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
 @keyframes ll-rise { from { transform: translateY(40px) scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }

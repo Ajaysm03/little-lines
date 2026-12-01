@@ -196,7 +196,7 @@ function LibraryPins(d: LibraryData) {
   const ghosts = Math.max(0, 3 - d.books.length)
   return (
     <>
-      <ScenePin x={282} y={26} w={704}>
+      <ScenePin x={282} y={26} w={704} dock="top">
         <div className="relative">
           <Tape variant="kraft" className="-top-3 left-[278px] -rotate-2" />
           <PaperCard className="flex flex-col gap-4 px-[34px] py-[26px]">

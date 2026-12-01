@@ -143,12 +143,12 @@ function AlbumPins(d: AlbumData) {
   if (layout !== 'scene') return null
   return (
     <>
-      <ScenePin x={40} y={30}>
+      <ScenePin x={40} y={30} dock="top">
         <ClayLink to="/home" tone="cream" size="sm" className="!h-16 !pr-7 !pl-[18px] !text-[28px]">
           <ArrowLeft className="size-8" strokeWidth={2.6} aria-hidden /> Home
         </ClayLink>
       </ScenePin>
-      <ScenePin x={1100} y={30} w={226}>
+      <ScenePin x={1100} y={30} w={226} dock="top">
         <div className="flex justify-end">
           <ClayLink to="/gallery" tone="pine" size="sm" className="!h-16 !text-[28px]">
             My art

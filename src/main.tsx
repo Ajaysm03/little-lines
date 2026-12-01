@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { registerSW } from 'virtual:pwa-register'
 import './index.css'
+import { installTapSounds } from './lib/tap-sounds'
 import { AppShell } from './screens/AppShell'
 import { BookScreen } from './screens/BookScreen'
 import { GalleryScreen } from './screens/GalleryScreen'
@@ -193,6 +194,8 @@ createRoot(document.getElementById('root')!).render(
     <RouterProvider router={router} />
   </StrictMode>,
 )
+
+installTapSounds()
 
 // Cache the app for offline use (production builds only) and update it quietly in the background.
 if (import.meta.env.PROD) registerSW({ immediate: true })

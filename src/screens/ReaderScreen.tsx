@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Flame, Paintbrush, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Paintbrush, Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FlipBook, type FlipBookHandle, type FlipPage, type FlipView } from '../components/FlipBook'
@@ -10,7 +10,9 @@ import type { Book } from '../content/books'
 import { isSnowyBook, Snowfall } from '../components/Snowfall'
 import { logEvent } from '../data/events'
 import { isBookLocked } from '../data/plans'
-import { preloadSounds, startFireplace } from '../lib/sounds'
+import { preloadSounds } from '../lib/sounds'
+import { primeMusic, startMusic } from '../lib/music'
+import { RadioIcon } from '../components/cozy/RadioIcon'
 import { visiblePages } from '../lib/spread'
 import { useArtworkThumbs, useProfileArtworks } from '../state/hooks'
 import { useBook, useLibrary } from '../state/library-store'
@@ -50,9 +52,9 @@ function Reader({ book }: { book: Book }) {
   const profileId = useSession((s) => s.profileId)
   const sound = usePrefs((s) => s.sound)
   const setSound = usePrefs((s) => s.setSound)
-  const fireplace = usePrefs((s) => s.fireplace)
+  const music = usePrefs((s) => s.music)
   const snowOn = usePrefs((s) => s.snow)
-  const setFireplace = usePrefs((s) => s.setFireplace)
+  const setMusic = usePrefs((s) => s.setMusic)
   const artworks = useProfileArtworks()
   const flip = useRef<FlipBookHandle>(null)
   const [riffling, setRiffling] = useState(false)
@@ -115,7 +117,7 @@ function Reader({ book }: { book: Book }) {
   flipBusy.current = riffling
   useEffect(() => preloadSounds(), [])
 
-  useEffect(() => (fireplace ? startFireplace() : undefined), [fireplace])
+  useEffect(() => (music ? startMusic() : undefined), [music])
 
   const atStart = visible[0] === 0
   const atEnd = visible[visible.length - 1] === count - 1
@@ -133,14 +135,13 @@ function Reader({ book }: { book: Book }) {
         {positionLabel(book, visible)}
       </p>
       {isSnowyBook(book) && snowOn ? <Snowfall className="-z-10 opacity-70" /> : null}
-      {fireplace ? <div aria-hidden className="ll-fire-glow" /> : null}
 
       <header className="relative flex shrink-0 items-center justify-between gap-3 px-3 pt-3 sm:px-6 sm:pt-4 [@media(max-height:560px)]:pt-2">
         <ClayLink to={`/books/${book.id}`} className="min-w-0 max-sm:min-h-14 !pl-5 sm:!pr-8 sm:text-[1.5rem]" aria-label={`Close ${book.title}`}>
           <ArrowLeft className="size-6 shrink-0" strokeWidth={2.6} aria-hidden />
           <span className="hidden truncate sm:inline">{book.title}</span>
         </ClayLink>
-        <p className="ll-pill absolute top-3 left-1/2 hidden max-w-[40%] -translate-x-1/2 truncate sm:top-4 md:block" aria-hidden>
+        <p className="ll-pill absolute top-3 left-1/2 hidden max-w-[40%] -translate-x-1/2 truncate sm:top-4 md:grid" aria-hidden>
           {positionLabel(book, visible) || book.title}
         </p>
         <div className="flex shrink-0 items-center gap-3">
@@ -154,11 +155,14 @@ function Reader({ book }: { book: Book }) {
             {sound ? <Volume2 className="size-6" aria-hidden /> : <VolumeX className="size-6" aria-hidden />}
           </ClayButton>
           <ClayToggle
-            checked={fireplace}
-            onChange={setFireplace}
-            label="Cozy fireplace sounds"
-            icon={<Flame className="size-6" fill={fireplace ? 'currentColor' : 'none'} />}
-            tone={{ on: '#e8873a', onDk: '#b4552e' }}
+            checked={music}
+            onChange={(on) => {
+              if (on) primeMusic()
+              setMusic(on)
+            }}
+            label="Music"
+            icon={<RadioIcon className="size-6" strokeWidth={2.2} />}
+            tone={{ on: 'var(--ll-pine)', onDk: 'var(--ll-pine-dk)' }}
           />
         </div>
       </header>
@@ -265,6 +269,7 @@ function TurnButton({
   const Icon = side === 'prev' ? ChevronLeft : ChevronRight
   return (
     <ClayButton
+      data-tap-sound="none"
       round
       diameter={placement === 'side' ? 84 : 56}
       onClick={onClick}

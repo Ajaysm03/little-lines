@@ -24,7 +24,7 @@ export function TabBar({ variant }: { variant: 'pins' | 'fixed' }) {
         {TABS.map((t, i) => {
           const current = t.match.test(pathname)
           return (
-            <ScenePin key={t.to} x={271 + i * 212} y={current ? 912 : 932} w={206} h={124}>
+            <ScenePin key={t.to} x={271 + i * 212} y={current ? 912 : 932} w={206} h={124} peek={80}>
               <TabLink tab={t} current={current} className="ll-tab-pin size-full" />
             </ScenePin>
           )

@@ -230,6 +230,9 @@ export function ToolArt({ tool, color, className, style }: { tool: ToolId; color
  * Otherwise a scrolling row (or `column`) for small screens. `mirrored` puts the rack on the right.
  * Arrow keys move between tools; the group is one Tab stop.
  */
+const INTRO_MS = 2000
+const FLASH_MS = 1500
+
 export function ToolRack({
   tool,
   color,
@@ -247,14 +250,39 @@ export function ToolRack({
   mirrored?: boolean
 }) {
   const ink = textOn(color)
+  // The side rack keeps its names out of the way: they all show for a moment when the screen opens,
+  // then a name comes back while a mouse or pencil hovers its tool, and for a moment when it is picked.
+  const [intro, setIntro] = useState(true)
+  const [hover, setHover] = useState<ToolId | null>(null)
+  const [flash, setFlash] = useState<ToolId | null>(null)
+  const flashTimer = useRef(0)
+  const firstTool = useRef(tool)
+  const flashName = (id: ToolId) => {
+    setFlash(id)
+    window.clearTimeout(flashTimer.current)
+    flashTimer.current = window.setTimeout(() => setFlash(null), FLASH_MS)
+  }
+  useEffect(() => {
+    const t = window.setTimeout(() => setIntro(false), INTRO_MS)
+    return () => {
+      window.clearTimeout(t)
+      window.clearTimeout(flashTimer.current)
+    }
+  }, [])
+  useEffect(() => {
+    // Picked by tap, shortcut key or arrow keys.
+    if (tool === firstTool.current) return
+    firstTool.current = tool
+    flashName(tool)
+  }, [tool])
   return (
     <div
       role="radiogroup"
       aria-label="Tools"
       onKeyDown={rovingKeys}
-      className={vertical ? 'relative' : column ? 'll-strip flex flex-col gap-1 overflow-y-auto px-1.5 py-2' : 'll-strip flex gap-1 overflow-x-auto px-2 pt-2 pb-1'}
+      className={vertical ? cn('relative', intro && 'll-rack-intro') : column ? 'll-strip flex flex-col gap-1 overflow-y-auto px-1.5 py-2' : 'll-strip flex gap-1 overflow-x-auto px-2 pt-2 pb-1'}
     >
-      {vertical ? <div aria-hidden className={cn('ll-rack', mirrored ? 'right-[14px]' : 'left-[14px]')} /> : null}
+      {vertical ? <div aria-hidden className={cn('ll-rack', mirrored ? 'll-rack-mirror right-[6px]' : 'left-[6px]')} /> : null}
       {TOOL_ORDER.map((id, i) => {
         const on = id === tool
         return (
@@ -266,7 +294,17 @@ export function ToolRack({
             tabIndex={on ? 0 : -1}
             title={`${TOOLS[id].label} (${TOOLS[id].shortcut.toUpperCase()})`}
             onClick={() => onChange(id)}
-            className={cn('ll-tool', vertical ? 'll-tool-v' : 'll-tool-h', on && 'll-tool-on', mirrored && 'll-tool-mirror')}
+            // Finger taps leave :hover stuck on touch screens, so hover is tracked for mouse and pencil only.
+            onPointerEnter={(e) => e.pointerType !== 'touch' && setHover(id)}
+            onPointerLeave={() => setHover((h) => (h === id ? null : h))}
+            onFocus={(e) => e.currentTarget.matches(':focus-visible') && flashName(id)}
+            className={cn(
+              'll-tool',
+              vertical ? 'll-tool-v' : 'll-tool-h',
+              on && 'll-tool-on',
+              mirrored && 'll-tool-mirror',
+              (hover === id || flash === id) && 'll-tool-named',
+            )}
             style={vertical ? { top: 12 + i * 84, [mirrored ? 'right' : 'left']: 0 } : undefined}
           >
             <ToolArt tool={id} color={color} />
