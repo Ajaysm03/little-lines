@@ -1,315 +1,355 @@
-import { ArrowLeft, Check, Eye, FileUp, Pencil } from 'lucide-react'
-import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { Button, cn, FormError, Spinner } from '../components/ui'
+import { AlertTriangle, ArrowLeft, Check, Eye, Pencil, RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { Button, FormError, Spinner } from '../components/ui'
 import { BUNDLED_BOOKS } from '../content/books'
-import { api, type CatalogMeta, type CatalogPage } from '../data/api'
-import { COLOR_PAGE, extractPalette, themeFrom } from '../import/convert'
-import { coverImages, lineArtImages, MAX_PAGES, openPdf, previewPages, type PagePreview, type PdfDoc } from '../import/pdf'
+import { api, catalogImageUrl, type CatalogBook, type CatalogMeta } from '../data/api'
 import { useTitle } from '../lib/useTitle'
+import { useLibrary } from '../state/library-store'
+import { Panel } from './AdminLayout'
+import { StatusChip } from './BookChips'
 import { BookDetailsFields, CATEGORIES, emptyDetails, metaFromDetails, type Details } from './BookDetailsFields'
+import { buildPlan, countRoles, MAX_BOOK_PAGES, usePdfBatch, type PlanItem } from './pdf-batch'
+import { PdfList } from './PdfList'
 
-type Role = 'front-cover' | 'line-art' | 'back-cover' | 'skip'
+type Phase = 'edit' | 'uploading' | 'partial' | 'done'
 
-const ROLES: Array<{ id: Role; label: string }> = [
-  { id: 'front-cover', label: 'Cover' },
-  { id: 'line-art', label: 'Color' },
-  { id: 'back-cover', label: 'Back' },
-  { id: 'skip', label: 'Skip' },
-]
-
-type Step =
-  | { name: 'choose' }
-  | { name: 'reading'; done: number; total: number }
-  | { name: 'review' }
-  | { name: 'uploading'; done: number; total: number; label: string }
-  | { name: 'done'; bookId: string; title: string }
-
-interface PageChoice extends PagePreview {
-  role: Role
-  title: string
-}
-
-/** A painted first page is the cover, a painted last page the back; other painted pages are skipped. */
-function guessRoles(pages: PagePreview[]): PageChoice[] {
-  return pages.map((p, i) => {
-    const painted = p.colorful >= COLOR_PAGE
-    let role: Role = painted ? 'skip' : 'line-art'
-    if (painted && i === 0) role = 'front-cover'
-    else if (painted && i === pages.length - 1) role = 'back-cover'
-    return { ...p, role, title: '' }
-  })
-}
-
-const rank = (role: Role) => (role === 'front-cover' ? 0 : role === 'back-cover' ? 2 : 1)
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /**
- * Upload a PDF as a new draft: pick covers and coloring pages, name them, add the
- * book's details. Pages are converted in this browser (clean line art) and sent
- * one image at a time, so a big book never hits the server's upload limit.
+ * Upload a book: choose one or several PDFs (they become the pages of one book, in
+ * the order you set), say which pages are covers and which are for coloring, and
+ * fill in the details. PDFs are on the left, details on the right. The same screen,
+ * at /admin/books/:id/add, adds PDFs to a book that already exists.
  */
 export function AdminBookUpload() {
-  useTitle('Upload a PDF')
-  const navigate = useNavigate()
-  const docRef = useRef<PdfDoc | null>(null)
-  const [step, setStep] = useState<Step>({ name: 'choose' })
-  const [error, setError] = useState<string | null>(null)
-  const [pages, setPages] = useState<PageChoice[]>([])
-  const [details, setDetails] = useState<Details>(emptyDetails())
-  const [dragging, setDragging] = useState(false)
-  const [tooMany, setTooMany] = useState(0)
-  const [draftId, setDraftId] = useState<string | null>(null)
+  const { id: bookId } = useParams()
+  const addMode = Boolean(bookId)
+  const [book, setBook] = useState<CatalogBook | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  useEffect(() => () => void docRef.current?.loadingTask.destroy(), [])
+  useEffect(() => {
+    if (!bookId) return
+    api
+      .adminBook(bookId)
+      .then(setBook)
+      .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : 'Couldn’t open the book.'))
+  }, [bookId])
 
-  async function read(file: File) {
-    setError(null)
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setError('That file isn’t a PDF. Choose a file that ends in .pdf.')
-      return
-    }
-    setStep({ name: 'reading', done: 0, total: 0 })
-    try {
-      await docRef.current?.loadingTask.destroy()
-      const { doc, title } = await openPdf(file)
-      docRef.current = doc
-      setTooMany(Math.max(0, doc.numPages - MAX_PAGES))
-      const previews = await previewPages(doc, (done, total) => setStep({ name: 'reading', done, total }))
-      setPages(guessRoles(previews))
-      setDetails((d) => ({ ...d, title: d.title || title || file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() }))
-      setStep({ name: 'review' })
-    } catch (err) {
-      const name = (err as { name?: string })?.name
-      setError(name === 'PasswordException' ? 'This PDF is locked with a password. Unlock it first, then upload it.' : 'This PDF couldn’t be read. Try another file.')
-      setStep({ name: 'choose' })
-    }
-  }
+  useTitle(addMode ? 'Add PDFs' : 'Upload a Book')
 
-  function setRole(number: number, role: Role) {
-    setPages((list) =>
-      list.map((p) => {
-        if (p.number === number) return { ...p, role }
-        if ((role === 'front-cover' || role === 'back-cover') && p.role === role) return { ...p, role: 'skip' }
-        return p
-      }),
+  if (addMode && (loadError || !book || !book.meta || book.origin === 'bundled'))
+    return (
+      <>
+        <BackLink to="/admin/books" label="Books" />
+        {loadError || (book && (!book.meta || book.origin === 'bundled')) ? (
+          <p className="mt-6 text-graphite" role="alert">
+            {loadError ?? 'PDFs can’t be added to a built-in book yet. Open it and choose “Make it editable” first.'}
+          </p>
+        ) : (
+          <p className="mt-8 flex items-center gap-3 text-graphite" role="status">
+            <Spinner className="size-5" /> Loading…
+          </p>
+        )}
+      </>
     )
-  }
+  return <Uploader book={addMode ? book : null} />
+}
 
-  const toColor = pages.filter((p) => p.role === 'line-art')
-  const front = pages.find((p) => p.role === 'front-cover')
-  const back = pages.find((p) => p.role === 'back-cover')
+function BackLink({ to, label }: { to: string; label: string }) {
+  return (
+    <Link to={to} className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 font-semibold text-ink hover:bg-frost">
+      <ArrowLeft className="size-5" /> {label}
+    </Link>
+  )
+}
 
-  async function upload() {
-    const doc = docRef.current
-    if (!doc) return
-    if (!details.title.trim()) return setError('Give the book a title.')
-    if (toColor.length === 0) return setError('Choose at least one page to color.')
-    setError(null)
-    const chosen = pages.filter((p) => p.role !== 'skip').sort((a, b) => rank(a.role) - rank(b.role) || a.number - b.number)
-    let n = 0
-    const plan = chosen.map((p) => {
-      const kind = p.role as CatalogPage['kind']
-      const id = kind === 'line-art' ? `p${String(++n).padStart(2, '0')}` : kind
-      const title = kind === 'line-art' ? p.title.trim() || `Page ${n}` : kind === 'front-cover' ? 'Front cover' : 'Back cover'
-      return { pdfPage: p.number, page: { id, kind, title } as CatalogPage }
-    })
-    const total = plan.length
-    let meta: CatalogMeta = metaFromDetails(details, { ...BUNDLED_BOOKS[0].theme, palette: [] }, { width: 1600, height: 2263 })
-    let bookId = draftId
-    try {
-      setStep({ name: 'uploading', done: 0, total, label: 'Creating the draft…' })
-      if (!bookId) {
-        bookId = (await api.adminCreateBook({ meta, pages: plan.map((x) => x.page) })).id
-        setDraftId(bookId)
-      } else await api.adminUpdateBook(bookId, { meta, pages: plan.map((x) => x.page) })
-      let pageSize: CatalogMeta['pageSize'] | null = null
-      for (const [i, x] of plan.entries()) {
-        setStep({ name: 'uploading', done: i, total, label: `Uploading ${x.page.title} (${i + 1} of ${total})…` })
-        if (x.page.kind === 'line-art') {
-          const img = await lineArtImages(doc, x.pdfPage)
-          pageSize ??= img.size
-          await api.adminBookImage(bookId, x.page.id, img.image)
-          await api.adminBookImage(bookId, `${x.page.id}-thumb`, img.thumb)
-        } else {
-          const img = await coverImages(doc, x.pdfPage)
-          if (x.page.kind === 'front-cover') {
-            const palette = extractPalette(img.pixels)
-            meta = { ...meta, theme: { ...themeFrom(palette), palette: palette.slice(0, 18) } }
-          }
-          await api.adminBookImage(bookId, x.page.id, img.image)
-          await api.adminBookImage(bookId, `${x.page.id}-thumb`, img.thumb)
-        }
-      }
-      setStep({ name: 'uploading', done: total, total, label: 'Finishing…' })
-      await api.adminUpdateBook(bookId, { meta: { ...meta, pageSize: pageSize ?? meta.pageSize } })
-      setStep({ name: 'done', bookId, title: meta.title })
-    } catch (err) {
-      setError(
-        `${err instanceof Error ? err.message : 'The upload stopped.'} ${bookId ? 'The draft is saved; press the button again to finish uploading, or delete the draft from Books.' : ''}`,
-      )
-      setStep({ name: 'review' })
+function Uploader({ book }: { book: CatalogBook | null }) {
+  const navigate = useNavigate()
+  const refreshLibrary = useLibrary((s) => s.refreshCatalog)
+  const hasFront = !!book?.pages.some((p) => p.kind === 'front-cover')
+  const hasBack = !!book?.pages.some((p) => p.kind === 'back-cover')
+  const batch = usePdfBatch({ allowFront: !hasFront, allowBack: !hasBack })
+  const { entries } = batch
+  const [details, setDetails] = useState<Details>(emptyDetails())
+  const [phase, setPhase] = useState<Phase>('edit')
+  const [locked, setLocked] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [progress, setProgress] = useState({ done: 0, total: 0, label: '' })
+  const [result, setResult] = useState<{ bookId: string; title: string; pages: number } | null>(null)
+  const plan = useRef<PlanItem[] | null>(null)
+  const draftId = useRef<string | null>(null)
+  const titled = useRef(false)
+
+  // The title starts as the first PDF's own title or file name, until someone types one.
+  useEffect(() => {
+    if (book || titled.current) return
+    // Prefer a PDF with pages to color over a lone cover.
+    const ready = entries.filter((e) => e.phase === 'ready')
+    const first = ready.find((e) => e.pages.some((p) => p.role === 'line-art')) ?? ready[0]
+    if (!first) return
+    titled.current = true
+    setDetails((d) => (d.title.trim() ? d : { ...d, title: first.docTitle || first.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() }))
+  }, [entries, book])
+
+  const counts = countRoles(entries)
+  const reading = entries.some((e) => e.phase === 'reading')
+  const unreadable = entries.filter((e) => e.phase === 'error')
+  const failedUpload = entries.filter((e) => e.upload === 'failed')
+  const busy = phase === 'uploading'
+  const existing = book ? book.pages.length : 0
+  const total = existing + counts.chosen
+
+  const blocker = busy
+    ? null
+    : reading
+      ? 'Still reading the PDFs…'
+      : unreadable.length
+        ? `Remove or fix ${plural(unreadable.length, 'PDF')} with an error first.`
+        : !entries.length
+          ? null
+          : book
+            ? counts.chosen === 0
+              ? 'Mark at least one page as Color, Cover or Back.'
+              : null
+            : !details.title.trim()
+              ? 'Give the book a title.'
+              : counts.color === 0
+                ? 'Mark at least one page as Color.'
+                : null
+  const overLimit = total > MAX_BOOK_PAGES
+  const canSubmit = entries.some((e) => e.phase === 'ready') && !blocker && !overLimit && phase === 'edit'
+
+  const defaultTheme = { ...BUNDLED_BOOKS[0].theme, palette: [] as string[] }
+  const defaultSize = { width: 1600, height: 2263 }
+
+  /** Create mode: save the details and the colors/size found in the pages (best effort when some PDFs failed). */
+  async function finishCreate(id: string, failed: string[]) {
+    const meta = metaFromDetails(details, batch.theme.current ?? defaultTheme, batch.pageSize.current ?? defaultSize)
+    await api.adminUpdateBook(id, { meta })
+    if (failed.length) {
+      setError(`${plural(failed.length, 'PDF')} didn’t upload. The draft is saved with the rest; retry the failed ones, or open the draft.`)
+      setPhase('partial')
+    } else {
+      setResult({ bookId: id, title: meta.title, pages: counts.chosen })
+      setPhase('done')
     }
   }
 
-  function onDrop(e: DragEvent) {
-    e.preventDefault()
-    setDragging(false)
-    const file = e.dataTransfer.files[0]
-    if (file) void read(file)
+  /** Add mode: put the uploaded pages in the book, all at once, so a published book never shows a half-uploaded page. */
+  async function commitAdd(items: PlanItem[]) {
+    if (!book?.meta || !items.length) return
+    setPhase('uploading')
+    setError(null)
+    setProgress((p) => ({ ...p, label: 'Adding the pages to the book…' }))
+    try {
+      const pages = [...book.pages, ...items.map((i) => i.page)]
+      const theme = items.some((i) => i.page.kind === 'front-cover') && batch.theme.current ? batch.theme.current : book.meta.theme
+      const meta: CatalogMeta = { ...book.meta, theme }
+      await api.adminUpdateBook(book.id, { meta, pages })
+      void refreshLibrary()
+      setResult({ bookId: book.id, title: book.meta.title, pages: items.length })
+      setPhase('done')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Couldn’t add the pages.')
+      setPhase('partial')
+    }
   }
 
-  const busy = step.name === 'uploading'
+  async function submit() {
+    if (phase === 'edit' && !canSubmit) return
+    setError(null)
+    const firstRun = !plan.current
+    if (firstRun) {
+      plan.current = buildPlan(entries, book ? { firstNumber: book.nextPageNo ?? existing + 1, firstTitleNumber: book.pages.filter((p) => p.kind === 'line-art').length + 1 } : { firstNumber: 1, firstTitleNumber: 1 })
+    }
+    const items = plan.current!
+    setPhase('uploading')
+    setProgress({ done: 0, total: items.length, label: book ? 'Starting…' : 'Creating the draft…' })
+    try {
+      let id = book?.id ?? draftId.current
+      if (!id) {
+        const meta = metaFromDetails(details, defaultTheme, defaultSize)
+        id = (await api.adminCreateBook({ meta, pages: items.map((x) => x.page) })).id
+        draftId.current = id
+      }
+      setLocked(true)
+      const failed = await batch.upload(id, items, (done, totalItems, label) => setProgress({ done, total: totalItems, label }))
+      if (!book) await finishCreate(id, failed)
+      else if (failed.length) {
+        setError(`${plural(failed.length, 'PDF')} didn’t upload. Retry them, or add the PDFs that worked.`)
+        setPhase('partial')
+      } else await commitAdd(items)
+    } catch (err) {
+      // Nothing was saved yet if the draft couldn't be created: back to editing.
+      if (!draftId.current && !book) {
+        plan.current = null
+        setLocked(false)
+        setPhase('edit')
+      } else setPhase('partial')
+      setError(err instanceof Error ? err.message : 'The upload stopped.')
+    }
+  }
 
-  return (
-    <>
-      <Link to="/admin/books" className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 font-semibold text-ink hover:bg-frost">
-        <ArrowLeft className="size-5" /> Books
-      </Link>
-      <h1 className="mt-4 font-display text-title font-semibold text-ink-deep">Upload a PDF</h1>
-      <p className="mt-1 max-w-prose text-graphite">
-        Pick which pages are covers and which are for coloring. Coloring pages become clean black lines. The book is
-        saved as a draft that only you can see until you publish it.
-      </p>
+  const succeeded = plan.current?.filter((i) => entries.find((e) => e.key === i.entryKey)?.upload === 'done') ?? []
 
-      {step.name === 'choose' || step.name === 'reading' ? (
-        <label
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={cn(
-            'mt-8 flex min-h-64 cursor-pointer flex-col items-center justify-center gap-3 rounded-3xl border-[3px] border-dashed px-6 py-10 text-center transition-colors',
-            dragging ? 'border-sky bg-sky/8' : 'border-mist bg-paper hover:border-ink/30',
-          )}
-        >
-          {step.name === 'reading' ? (
-            <>
-              <Spinner className="size-7 text-ink" />
-              <span className="font-semibold text-ink-deep" role="status">
-                {step.total ? `Reading page ${step.done} of ${step.total}…` : 'Opening the PDF…'}
-              </span>
-            </>
-          ) : (
-            <>
-              <FileUp className="size-10 text-ink" />
-              <span className="font-display text-heading font-bold text-ink-deep">Choose a PDF</span>
-              <span className="text-graphite">or drop it here. Up to {MAX_PAGES} pages.</span>
-            </>
-          )}
-          <input
-            type="file"
-            accept="application/pdf,.pdf"
-            className="sr-only"
-            disabled={step.name === 'reading'}
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              e.target.value = ''
-              if (f) void read(f)
-            }}
-          />
-        </label>
-      ) : null}
-
-      {step.name === 'choose' && error ? (
-        <div className="mt-4">
-          <FormError>{error}</FormError>
-        </div>
-      ) : null}
-
-      {step.name === 'review' || step.name === 'uploading' ? (
-        <>
-          <section className="mt-8 rounded-3xl bg-paper p-5 ring-1 ring-mist sm:p-6">
-            <h2 className="font-display text-[1.25rem] font-bold text-ink-deep">Details</h2>
-            <BookDetailsFields value={details} onChange={setDetails} disabled={busy} categories={CATEGORIES} />
-          </section>
-
-          <section className="mt-8">
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <h2 className="font-display text-[1.25rem] font-bold text-ink-deep">Pages</h2>
-              <p className="text-graphite" role="status">
-                {front ? '1 cover, ' : 'No cover, '}
-                {toColor.length === 1 ? '1 page to color' : `${toColor.length} pages to color`}
-                {back ? ', 1 back cover' : ''}
-              </p>
-            </div>
-            {tooMany ? <p className="mt-2 text-[0.9375rem] text-graphite">Only the first {MAX_PAGES} pages are shown; {tooMany} more were left out.</p> : null}
-            <ul className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {pages.map((p) => (
-                <li key={p.number} className={cn('rounded-2xl bg-paper p-3 ring-1', p.role === 'skip' ? 'opacity-60 ring-mist' : 'ring-ink/20')}>
-                  <img src={p.preview} alt={`PDF page ${p.number}`} className="mx-auto max-h-56 w-full rounded-[4px] object-contain shadow-paper" style={{ aspectRatio: String(p.aspect) }} />
-                  <p className="mt-2 text-[0.8125rem] text-graphite">PDF page {p.number}</p>
-                  <div role="radiogroup" aria-label={`PDF page ${p.number} is a`} className="mt-1.5 grid grid-cols-4 gap-1">
-                    {ROLES.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={p.role === r.id}
-                        disabled={busy}
-                        onClick={() => setRole(p.number, r.id)}
-                        className={cn('min-h-9 rounded-full text-[0.75rem] font-semibold', p.role === r.id ? 'bg-ink text-white' : 'text-graphite hover:bg-frost')}
-                      >
-                        {r.label}
-                      </button>
-                    ))}
-                  </div>
-                  {p.role === 'line-art' ? (
-                    <input
-                      aria-label={`Title for PDF page ${p.number}`}
-                      placeholder="Page title"
-                      value={p.title}
-                      disabled={busy}
-                      onChange={(e) => setPages((list) => list.map((x) => (x.number === p.number ? { ...x, title: e.target.value } : x)))}
-                      className="mt-2 min-h-10 w-full rounded-xl bg-snow px-3 text-[0.9375rem] ring-2 ring-mist outline-none ring-inset focus:ring-sky"
-                    />
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <div className="sticky bottom-0 mt-8 flex flex-wrap items-center justify-end gap-3 border-t border-mist bg-snow/95 py-4 backdrop-blur">
-            <div className="mr-auto min-w-0 max-w-xl">
-              {step.name === 'uploading' ? (
-                <div role="status">
-                  <p className="text-[0.9375rem] text-ink-deep">{step.label}</p>
-                  <progress max={step.total} value={step.done} className="mt-1 h-2 w-64 max-w-full accent-ink" />
-                </div>
-              ) : (
-                <FormError>{error}</FormError>
-              )}
-            </div>
-            {!draftId ? (
-              <Button variant="ghost" onClick={() => setStep({ name: 'choose' })} disabled={busy}>
-                Choose another PDF
-              </Button>
-            ) : null}
-            <Button size="lg" onClick={upload} busy={busy} disabled={toColor.length === 0}>
-              {draftId ? 'Finish uploading' : 'Save as draft'}
-            </Button>
-          </div>
-        </>
-      ) : null}
-
-      {step.name === 'done' ? (
+  if (phase === 'done' && result)
+    return (
+      <>
+        <BackLink to="/admin/books" label="Books" />
         <section className="mt-8 flex max-w-lg flex-col items-start rounded-3xl bg-paper p-6 ring-1 ring-mist sm:p-8" role="status">
           <span className="grid size-12 place-items-center rounded-full bg-meadow-ink text-white">
             <Check className="size-6" strokeWidth={3} />
           </span>
-          <h2 className="mt-4 font-display text-heading font-bold text-ink-deep">{step.title} is saved as a draft</h2>
-          <p className="mt-2 text-graphite">Only you can see it. Preview it, check the details, then publish it to every family.</p>
+          <h2 className="mt-4 font-display text-heading font-bold text-ink-deep">
+            {book ? `${plural(result.pages, 'page')} added to ${result.title}` : `${result.title} is saved as a draft`}
+          </h2>
+          <p className="mt-2 text-graphite">
+            {book
+              ? book.status === 'published'
+                ? 'Families see the new pages as soon as their app refreshes.'
+                : 'Only you can see this book until you publish it.'
+              : 'Only you can see it. Preview it, check the details, then publish it to every family.'}
+          </p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button onClick={() => navigate(`/admin/books/${step.bookId}`)}>
-              <Pencil className="size-5" /> Review and publish
+            <Button onClick={() => navigate(`/admin/books/${result.bookId}`)}>
+              <Pencil className="size-5" /> {book ? 'Back to the book' : 'Review and publish'}
             </Button>
-            <Button variant="secondary" onClick={() => navigate(`/admin/books/${step.bookId}/preview`)}>
+            <Button variant="secondary" onClick={() => navigate(`/admin/books/${result.bookId}/preview`)}>
               <Eye className="size-5" /> Preview
             </Button>
           </div>
         </section>
-      ) : null}
+      </>
+    )
+
+  return (
+    <>
+      <BackLink to={book ? `/admin/books/${book.id}` : '/admin/books'} label={book?.meta ? book.meta.title : 'Books'} />
+      <h1 className="mt-4 font-display text-title font-semibold text-ink-deep">{book?.meta ? `Add PDFs to ${book.meta.title}` : 'Upload a Book'}</h1>
+      <p className="mt-1 text-graphite">
+        {book ? 'Choose PDFs; their pages are added after the book’s current pages.' : 'Choose PDFs in the order you want, then mark each page as cover, color, back or skip.'}
+      </p>
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-3 lg:items-start">
+        <section aria-labelledby="pdfs-h" className="min-w-0 lg:col-span-2">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+            <h2 id="pdfs-h" className="font-display text-[1.25rem] font-bold text-ink-deep">
+              PDFs
+            </h2>
+            {entries.length ? (
+              <p className="text-[0.9375rem] text-graphite" role="status">
+                {plural(entries.length, 'PDF')}, {plural(counts.chosen, 'page')} chosen
+              </p>
+            ) : null}
+          </div>
+          <PdfList
+            entries={entries}
+            locked={locked}
+            busy={busy}
+            allowFront={!hasFront}
+            allowBack={!hasBack}
+            onAdd={batch.addFiles}
+            onRemove={batch.remove}
+            onReorder={batch.reorder}
+            onReorderPages={batch.reorderPages}
+            onRetryRead={batch.retryRead}
+            onRole={batch.setRole}
+            onTitle={batch.setTitle}
+            onRetryUpload={() => void submit()}
+          />
+        </section>
+
+        <aside className="lg:sticky lg:top-6 lg:col-span-1">
+          {book?.meta ? (
+            <Panel title="This book">
+              <div className="flex items-start gap-4">
+                {book.pages.some((p) => p.kind === 'front-cover') ? (
+                  <img
+                    src={catalogImageUrl(book.id, 'front-cover-thumb', book.version)}
+                    alt=""
+                    className="w-20 shrink-0 rounded-[2px_6px_6px_2px] bg-frost shadow-book"
+                    style={{ aspectRatio: `${book.meta.pageSize.width} / ${book.meta.pageSize.height}` }}
+                  />
+                ) : null}
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink-deep">{book.meta.title}</p>
+                  <div className="mt-1.5">
+                    <StatusChip status={book.status} />
+                  </div>
+                </div>
+              </div>
+              <dl className="mt-4 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-[0.9375rem]">
+                <dt className="text-graphite">Pages to color now</dt>
+                <dd className="text-ink-deep tabular-nums">{book.pages.filter((p) => p.kind === 'line-art').length}</dd>
+                <dt className="text-graphite">Adding</dt>
+                <dd className="text-ink-deep tabular-nums">{counts.color}</dd>
+                <dt className="font-semibold text-ink-deep">After this</dt>
+                <dd className="font-semibold text-ink-deep tabular-nums">{book.pages.filter((p) => p.kind === 'line-art').length + counts.color}</dd>
+              </dl>
+              <p className="mt-4 text-[0.9375rem] text-graphite">
+                {book.status === 'published'
+                  ? 'This book is published. The new pages appear for families once every image has uploaded.'
+                  : 'This book isn’t published, so only you see the new pages.'}
+              </p>
+              {hasFront || hasBack ? (
+                <p className="mt-2 text-[0.875rem] text-graphite">
+                  It already has {hasFront && hasBack ? 'a front and a back cover' : hasFront ? 'a front cover' : 'a back cover'}; to change {hasFront && hasBack ? 'them' : 'it'}, use the book editor.
+                </p>
+              ) : null}
+            </Panel>
+          ) : (
+            <Panel title="Details">
+              <BookDetailsFields value={details} onChange={setDetails} disabled={busy} categories={CATEGORIES} columns={1} />
+            </Panel>
+          )}
+        </aside>
+      </div>
+
+      <div className="sticky bottom-0 z-10 mt-8 -mx-4 flex flex-wrap items-center justify-end gap-3 border-t border-mist bg-snow/95 px-4 py-4 backdrop-blur sm:-mx-8 sm:px-8 lg:-mx-10 lg:px-10">
+        <div className="mr-auto min-w-0 max-w-2xl">
+          {busy ? (
+            <div role="status">
+              <p className="text-[0.9375rem] text-ink-deep">{progress.label}</p>
+              <progress max={Math.max(1, progress.total)} value={progress.done} className="mt-1 h-2 w-64 max-w-full accent-ink" />
+            </div>
+          ) : error ? (
+            <FormError>{error}</FormError>
+          ) : overLimit ? (
+            <p className="flex items-center gap-2 text-[0.9375rem] text-error" role="alert">
+              <AlertTriangle className="size-4 shrink-0" /> A book can have up to {MAX_BOOK_PAGES} pages. Skip or remove some.
+            </p>
+          ) : blocker ? (
+            <p className="text-[0.9375rem] text-graphite">{blocker}</p>
+          ) : entries.length ? (
+            <p className="text-[0.9375rem] text-graphite">
+              {counts.front ? 'Cover, ' : ''}
+              {plural(counts.color, 'page')} to color{counts.back ? ', back cover' : ''}
+            </p>
+          ) : null}
+        </div>
+        {phase === 'partial' ? (
+          <>
+            {book && succeeded.length ? (
+              <Button variant="secondary" onClick={() => void commitAdd(succeeded)}>
+                Add the PDFs that worked
+              </Button>
+            ) : null}
+            {!book && draftId.current ? (
+              <Button variant="secondary" onClick={() => navigate(`/admin/books/${draftId.current}`)}>
+                Open the draft
+              </Button>
+            ) : null}
+            <Button size="lg" onClick={() => void submit()}>
+              <RotateCcw className="size-5" /> {failedUpload.length ? 'Retry failed' : 'Try again'}
+            </Button>
+          </>
+        ) : (
+          <Button size="lg" onClick={() => void submit()} busy={busy} disabled={!canSubmit}>
+            {book ? 'Add to book' : 'Save as draft'}
+          </Button>
+        )}
+      </div>
     </>
   )
 }

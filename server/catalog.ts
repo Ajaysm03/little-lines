@@ -39,6 +39,10 @@ create table if not exists app_catalog_blob (
   updated_at bigint not null
 );
 create index if not exists app_catalog_blob_book on app_catalog_blob (book_id);
+alter table app_catalog_page add column if not exists source text;
+alter table app_catalog_book add column if not exists page_seq integer not null default 0;
+alter table app_catalog_book add column if not exists from_bundled boolean not null default false;
+alter table app_catalog_book add column if not exists restore_status text;
 `
 
 export type Status = 'draft' | 'published' | 'archived'
@@ -49,6 +53,8 @@ export interface CatalogPage {
   id: string
   kind: PageKind
   title: string
+  /** The PDF this page came from (its file name); null for books made before PDFs were tracked. */
+  source: string | null
 }
 
 /** The parts of a book the owner edits. Pages are separate. */
@@ -76,8 +82,12 @@ export interface CatalogBook {
   updatedAt: number
   publishedAt: number | null
   sourceUserId: string | null
+  /** A built-in book the owner converted into a catalog book (the catalog copy replaces the built-in one). */
+  fromBundled: boolean
   meta: BookMeta | null
   pages: CatalogPage[]
+  /** The first coloring page number never used in this book; new pages are numbered from here so a deleted page's colorings never attach to a new one. */
+  nextPageNo: number
   /** Owner view only: which page images have been uploaded. */
   images?: string[]
 }
@@ -97,7 +107,9 @@ export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = (typeof SEASONS)[number]
 export const CATEGORIES = ['Holidays', 'Animals', 'Nature', 'Fantasy', 'Vehicles', 'Everyday', 'Other']
 const ID = /^[a-z0-9][a-z0-9-]{1,63}$/
-const PAGE_ID = /^(p\d{2,3}|front-cover|back-cover)$/
+/** Page ids: p01… for uploaded pages, front-cover and back-cover, and the longer names of a converted built-in book (kept so colorings still match). */
+const PAGE_ID = /^(p\d{2,3}|front-cover|back-cover|[a-z0-9]+(-[a-z0-9]+)*)$/
+const validPageId = (id: string) => id.length <= 40 && PAGE_ID.test(id) && !id.endsWith('-thumb')
 const HEX = /^#[0-9a-f]{6}$/i
 
 const s = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -139,18 +151,26 @@ export function cleanPages(v: unknown): CatalogPage[] {
   const pages: CatalogPage[] = []
   for (const raw of v.slice(0, 200)) {
     const p = (raw ?? {}) as Record<string, unknown>
-    const id = s(p.id, 20)
+    const id = s(p.id, 41)
     const kind = p.kind as PageKind
-    if (!PAGE_ID.test(id) || !KINDS.includes(kind) || seen.has(id)) throw new CatalogError(400, `Page "${id}" isn’t valid.`)
+    if (!validPageId(id) || !KINDS.includes(kind) || seen.has(id)) throw new CatalogError(400, `Page "${id}" isn’t valid.`)
     if ((kind === 'front-cover' || kind === 'back-cover') && id !== kind) throw new CatalogError(400, 'Covers must use the ids front-cover and back-cover.')
-    if (kind === 'line-art' && !id.startsWith('p')) throw new CatalogError(400, 'Coloring pages use ids like p01.')
+    if (kind === 'line-art' && (id === 'front-cover' || id === 'back-cover')) throw new CatalogError(400, 'Coloring pages can’t use the cover ids.')
     seen.add(id)
-    pages.push({ id, kind, title: s(p.title, 80) || (kind === 'line-art' ? 'Untitled page' : kind === 'front-cover' ? 'Front cover' : 'Back cover') })
+    pages.push({
+      id,
+      kind,
+      title: s(p.title, 80) || (kind === 'line-art' ? 'Untitled page' : kind === 'front-cover' ? 'Front cover' : 'Back cover'),
+      source: s(p.source, 150) || null,
+    })
   }
   // Reading order: front cover first, back cover last.
   const rank = (k: PageKind) => (k === 'front-cover' ? 0 : k === 'back-cover' ? 2 : 1)
   return pages.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p.kind) - rank(b.p.kind) || a.i - b.i).map((x) => x.p)
 }
+
+/** 12 for "p12"; 0 for covers. */
+const pageNumber = (id: string) => (/^p\d+$/.test(id) ? Number(id.slice(1)) : 0)
 
 function rowToBook(r: Record<string, unknown>, pages: CatalogPage[]): CatalogBook {
   return {
@@ -164,8 +184,10 @@ function rowToBook(r: Record<string, unknown>, pages: CatalogPage[]): CatalogBoo
     updatedAt: Number(r.updated_at),
     publishedAt: r.published_at == null ? null : Number(r.published_at),
     sourceUserId: (r.source_user_id as string | null) ?? null,
+    fromBundled: r.from_bundled === true,
     meta: r.origin === 'bundled' ? null : (r.meta as BookMeta),
     pages,
+    nextPageNo: Math.max(Number(r.page_seq ?? 0), ...pages.map((p) => pageNumber(p.id))) + 1,
   }
 }
 
@@ -173,12 +195,12 @@ async function loadBooks(where: string, params: unknown[], withImages = false): 
   const books = await query(`select * from app_catalog_book ${where} order by sort_order, created_at`, params)
   if (!books.rows.length) return []
   const ids = books.rows.map((b) => b.id as string)
-  const pages = await query<{ book_id: string; id: string; kind: PageKind; title: string }>(
-    'select book_id, id, kind, title from app_catalog_page where book_id = any($1) order by position',
+  const pages = await query<{ book_id: string; id: string; kind: PageKind; title: string; source: string | null }>(
+    'select book_id, id, kind, title, source from app_catalog_page where book_id = any($1) order by position',
     [ids],
   )
   const byBook = new Map<string, CatalogPage[]>()
-  for (const p of pages.rows) byBook.set(p.book_id, [...(byBook.get(p.book_id) ?? []), { id: p.id, kind: p.kind, title: p.title }])
+  for (const p of pages.rows) byBook.set(p.book_id, [...(byBook.get(p.book_id) ?? []), { id: p.id, kind: p.kind, title: p.title, source: p.source }])
   let images = new Map<string, string[]>()
   if (withImages) {
     const blobs = await query<{ book_id: string; key: string }>('select book_id, key from app_catalog_blob where book_id = any($1)', [ids])
@@ -197,8 +219,12 @@ export async function getBook(id: string): Promise<CatalogBook> {
 /** What families get: published books (with pages) and the owner's settings for bundled books. */
 export async function familyCatalog() {
   const books = await loadBooks(`where status = 'published' or origin = 'bundled'`, [])
+  // Built-in books the catalog has taken over (even while hidden), so the app doesn't show its own copy.
+  const replaced = (await query<{ id: string }>('select id from app_catalog_book where from_bundled')).rows.map((r) => r.id)
   return {
-    books: books.filter((b) => b.origin !== 'bundled').map(({ sourceUserId: _s, ...b }) => b),
+    replaced,
+    // Families get no PDF file names or owner-only bookkeeping.
+    books: books.filter((b) => b.origin !== 'bundled').map(({ sourceUserId: _s, ...b }) => ({ ...b, pages: b.pages.map(({ source: _f, ...p }) => p) })),
     bundled: books.filter((b) => b.origin === 'bundled').map((b) => ({ id: b.id, status: b.status, tier: b.tier, sortOrder: b.sortOrder, publishedAt: b.publishedAt })),
   }
 }
@@ -221,7 +247,8 @@ async function nextSortOrder(): Promise<number> {
 async function writePages(bookId: string, pages: CatalogPage[]) {
   await query('delete from app_catalog_page where book_id = $1', [bookId])
   for (const [i, p] of pages.entries())
-    await query('insert into app_catalog_page (book_id, id, position, kind, title) values ($1,$2,$3,$4,$5)', [bookId, p.id, i, p.kind, p.title])
+    await query('insert into app_catalog_page (book_id, id, position, kind, title, source) values ($1,$2,$3,$4,$5,$6)', [bookId, p.id, i, p.kind, p.title, p.source])
+  await query('update app_catalog_book set page_seq = greatest(page_seq, $2) where id = $1', [bookId, Math.max(0, ...pages.map((p) => pageNumber(p.id)))])
   // Images of pages that were removed go too.
   const keep = pages.flatMap((p) => [`${bookId}/${p.id}`, `${bookId}/${p.id}-thumb`])
   await query('delete from app_catalog_blob where book_id = $1 and not (key = any($2))', [bookId, keep])
@@ -247,12 +274,17 @@ export async function createBook(actor: Actor, body: { meta?: unknown; pages?: u
 export async function putImage(bookId: string, key: string, type: string, data: Buffer) {
   if (!/^image\/(webp|png|jpeg)$/.test(type)) throw new CatalogError(415, 'Only WebP, PNG or JPEG images.')
   const pageId = key.replace(/-thumb$/, '')
-  if (!PAGE_ID.test(pageId)) throw new CatalogError(400, 'Bad image name.')
+  if (!validPageId(pageId)) throw new CatalogError(400, 'Bad image name.')
   const book = await query<{ origin: string }>('select origin from app_catalog_book where id = $1', [bookId])
   if (!book.rows[0] || book.rows[0].origin === 'bundled') throw new CatalogError(404, 'That book doesn’t exist.')
-  // A new cover can be uploaded before it's added to the page list; other pages must exist.
+  // Images can be uploaded ahead of adding a page to the book (a new cover, or the next page numbers),
+  // and are only used once the page list includes the page. Anything else must already be a page.
   const page = await query('select 1 from app_catalog_page where book_id = $1 and id = $2', [bookId, pageId])
-  if (!page.rowCount && pageId !== 'front-cover' && pageId !== 'back-cover') throw new CatalogError(404, 'That page isn’t in the book.')
+  if (!page.rowCount && pageId !== 'front-cover' && pageId !== 'back-cover') {
+    const next = (await getBook(bookId)).nextPageNo
+    const n = pageNumber(pageId)
+    if (n < next || n >= next + 200) throw new CatalogError(404, 'That page isn’t in the book.')
+  }
   const full = `${bookId}/${key}`
   await query(
     `insert into app_catalog_blob (key, book_id, content_type, data, updated_at) values ($1,$2,$3,$4,$5)
@@ -285,8 +317,13 @@ export async function updateBook(actor: Actor, id: string, body: { meta?: unknow
   const meta = body.meta === undefined ? before.meta! : cleanMeta(body.meta)
   const pages = body.pages === undefined ? before.pages : cleanPages(body.pages)
   if (!pages.some((p) => p.kind === 'line-art')) throw new CatalogError(400, 'A book needs at least one page to color.')
-  const unknown = pages.filter((p) => !before.pages.some((b) => b.id === p.id) && !(before.images ?? []).includes(`${id}/${p.id}`))
-  if (unknown.some((p) => p.kind === 'line-art')) throw new CatalogError(400, 'New coloring pages can’t be added here; upload the PDF again.')
+  // New pages must have both images uploaded first, and take page numbers this book never used, so a
+  // published book never shows an empty page and a deleted page's colorings never land on a new one.
+  const have = new Set(before.images ?? [])
+  const added = pages.filter((p) => !before.pages.some((b) => b.id === p.id))
+  if (added.some((p) => p.kind === 'line-art' && pageNumber(p.id) < before.nextPageNo)) throw new CatalogError(400, 'New pages must use new page numbers.')
+  const noImages = added.filter((p) => !have.has(`${id}/${p.id}`) || !have.has(`${id}/${p.id}-thumb`))
+  if (noImages.length) throw new CatalogError(400, `The images for ${noImages.map((p) => p.title).join(', ')} haven’t finished uploading.`)
   await query('update app_catalog_book set meta = $2, version = version + 1, updated_at = $3 where id = $1', [id, JSON.stringify(meta), Date.now()])
   await writePages(id, pages)
 
@@ -298,7 +335,10 @@ export async function updateBook(actor: Actor, id: string, body: { meta?: unknow
   const order = (list: CatalogPage[]) => list.map((p) => p.id).join()
   const kept = (list: CatalogPage[]) => list.filter((p) => pages.some((x) => x.id === p.id) && before.pages.some((x) => x.id === p.id))
   if (order(kept(before.pages)) !== order(kept(pages))) changed.push('page order')
-  if (removed.length) changed.push(`${removed.length} page${removed.length === 1 ? '' : 's'} removed`)
+  const addedSources = [...new Set(added.map((p) => p.source).filter(Boolean))]
+  if (added.length) changed.push(`${added.length} page${added.length === 1 ? '' : 's'} added${addedSources.length ? ` from ${addedSources.join(', ')}` : ''}`)
+  const gone = [...new Set(removed.map((p) => p.source ?? 'original upload'))]
+  if (removed.length) changed.push(`${removed.length} page${removed.length === 1 ? '' : 's'} removed${gone.length ? ` (${gone.join(', ')})` : ''}`)
   if (renamed.length) changed.push(`${renamed.length} page${renamed.length === 1 ? '' : 's'} renamed`)
   if (pages.some((p) => p.kind === 'front-cover') && !before.pages.some((p) => p.kind === 'front-cover')) changed.push('cover added')
   if (changed.length)
@@ -355,6 +395,40 @@ export async function setTier(actor: Actor, id: string, tier: unknown, bundledTi
   return getBook(id)
 }
 
+/**
+ * Turns a built-in book into an editable catalog book with the same id (so colorings still match).
+ * The pages and details come from the app; their images are copied in next, one request each. Until
+ * that finishes the book is a draft, so families never see a page without its image. Running it again
+ * resumes. Returns the status to give it back once every image is in.
+ */
+export async function convertBundled(actor: Actor, id: string, body: { meta?: unknown; pages?: unknown }): Promise<{ book: CatalogBook; restoreStatus: Status }> {
+  if (!ID.test(id)) throw new CatalogError(400, 'Bad book id.')
+  const meta = cleanMeta(body.meta)
+  const pages = cleanPages(body.pages)
+  if (!pages.some((p) => p.kind === 'line-art')) throw new CatalogError(400, 'A book needs at least one page to color.')
+  const existing = (await query('select * from app_catalog_book where id = $1', [id])).rows[0]
+  if (existing && existing.origin !== 'bundled' && !existing.from_bundled) throw new CatalogError(400, 'That book is already an editable book.')
+  const now = Date.now()
+  const restore: Status = existing?.from_bundled ? ((existing.restore_status as Status) ?? 'published') : ((existing?.status as Status) ?? 'published')
+  if (existing) {
+    await query(
+      `update app_catalog_book set origin = 'upload', status = 'draft', meta = $2, from_bundled = true, restore_status = $3, version = version + 1, updated_at = $4 where id = $1`,
+      [id, JSON.stringify(meta), restore, now],
+    )
+  } else {
+    const { rows } = await query<{ n: number | null }>('select min(sort_order) as n from app_catalog_book')
+    await query(
+      `insert into app_catalog_book (id, origin, status, tier, sort_order, meta, version, from_bundled, restore_status, created_at, updated_at, published_at)
+       values ($1, 'upload', 'draft', 'free', $2, $3, 1, true, 'published', $4, $4, 0)`,
+      [id, Math.min(0, (rows[0]?.n ?? 0) - 1), JSON.stringify(meta), now],
+    )
+  }
+  await writePages(id, pages)
+  if (!existing?.from_bundled)
+    await audit({ actorId: actor.id, actorLabel: actor.label, action: 'book.converted', targetType: 'book', targetId: id, summary: `Made “${meta.title}” an editable book (copied from the app)`, before: { status: existing?.status ?? 'published' }, after: { pages: pages.length } })
+  return { book: await getBook(id), restoreStatus: restore }
+}
+
 async function ensureBundled(id: string): Promise<CatalogBook> {
   if (!ID.test(id)) throw new CatalogError(400, 'Bad book id.')
   const now = Date.now()
@@ -382,7 +456,16 @@ export async function deleteBook(actor: Actor, id: string, confirmTitle: unknown
   if (book.origin === 'bundled') throw new CatalogError(400, 'Books that come with the app can’t be deleted.')
   if (book.status === 'published') throw new CatalogError(400, 'Unpublish or archive the book before deleting it.')
   if (typeof confirmTitle !== 'string' || confirmTitle.trim() !== book.meta!.title) throw new CatalogError(400, 'Type the book’s title exactly to confirm.')
-  await query('delete from app_catalog_book where id = $1', [id])
+  if (book.fromBundled) {
+    // A converted built-in book goes back to being the built-in one, hidden, so it never reappears by surprise.
+    await query('delete from app_catalog_page where book_id = $1', [id])
+    await query('delete from app_catalog_blob where book_id = $1', [id])
+    await query(
+      `update app_catalog_book set origin = 'bundled', status = 'draft', meta = '{}', from_bundled = false, restore_status = null, page_seq = 0,
+         version = version + 1, updated_at = $2 where id = $1`,
+      [id, Date.now()],
+    )
+  } else await query('delete from app_catalog_book where id = $1', [id])
   await audit({ actorId: actor.id, actorLabel: actor.label, action: 'book.deleted', targetType: 'book', targetId: id, summary: `Deleted “${book.meta!.title}” permanently`, before: { title: book.meta!.title, status: book.status, pages: book.pages.length } })
 }
 

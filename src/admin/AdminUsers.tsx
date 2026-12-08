@@ -95,7 +95,7 @@ export function AdminUsers() {
     <>
       <AdminHeader
         title="Users"
-        intro={`Every family account. Active means they signed in or colored in the last ${inactiveDays} days; Never started means no coloring yet.`}
+        intro={`Every family account. Active means seen in the last ${inactiveDays} days.`}
         actions={
           <Button variant="secondary" onClick={() => downloadCsv(filtered)} disabled={!filtered.length}>
             <Download className="size-5" /> Export CSV

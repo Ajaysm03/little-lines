@@ -51,7 +51,7 @@ export function AuditScreen() {
     <>
       <AdminHeader
         title="Audit log"
-        intro="Every owner sign-in and every change made from the owner console or the owner:create command. Entries can’t be edited or deleted."
+        intro="Every owner sign-in and change. Entries can’t be edited."
       />
 
       <div role="group" aria-label="Show" className="mt-6 flex flex-wrap gap-2">

@@ -1,4 +1,4 @@
-import { AlertTriangle, Archive, ArrowLeft, ChevronDown, ChevronUp, Eye, ImageUp, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowLeft, Eye, FileText, GripVertical, ImageUp, Pencil, Plus, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Dialog } from '../components/Dialog'
@@ -8,6 +8,8 @@ import { api, ApiError, catalogImageUrl, type CatalogBook, type CatalogPage, typ
 import { extractPalette, themeFrom } from '../import/convert'
 import { coverFromFile } from '../import/image'
 import { useTitle } from '../lib/useTitle'
+import { convertBuiltIn } from './convert-builtin'
+import { useReorder } from './use-reorder'
 import { useLibrary } from '../state/library-store'
 import { Panel } from './AdminLayout'
 import { NewChip, StatusChip, TierChip } from './BookChips'
@@ -60,7 +62,8 @@ export function AdminBookEditor() {
         </p>
       </>
     )
-  if (bundled) return <BundledBook book={bundled} settings={book} onChange={setBook} />
+  // A built-in book is edited like any other once it has been converted; before that it only has a few settings.
+  if (bundled && (!book || book.origin === 'bundled')) return <BundledBook book={bundled} settings={book} onChange={setBook} />
   if (!book?.meta) return null
   return <CatalogEditor book={book} onChange={setBook} />
 }
@@ -81,6 +84,21 @@ function BundledBook({ book, settings, onChange }: { book: Book; settings: Catal
   const [error, setError] = useState<string | null>(null)
   const status = settings?.status ?? 'published'
   const tier = settings?.tier ?? 'free'
+  const [converting, setConverting] = useState<{ done: number; total: number } | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const convert = async () => {
+    setConfirming(false)
+    setConverting({ done: 0, total: book.pages.length * 2 })
+    setError(null)
+    try {
+      onChange(await convertBuiltIn(book, (done, total) => setConverting({ done, total })))
+      void refreshLibrary()
+    } catch (err) {
+      setError(`${err instanceof Error ? err.message : 'It stopped.'} Press the button again to carry on.`)
+    } finally {
+      setConverting(null)
+    }
+  }
   const act = async (fn: () => Promise<CatalogBook>) => {
     setBusy(true)
     setError(null)
@@ -130,8 +148,37 @@ function BundledBook({ book, settings, onChange }: { book: Book; settings: Catal
             </div>
           </Panel>
           <TierPanel tier={tier} busy={busy} onChange={(t) => act(() => api.adminBookTier(book.id, t, book.title))} />
+          <Panel title="Edit this book">
+            <p className="text-graphite">Copy it into your catalog to add or delete PDFs, change its pages, details and cover, or delete it.</p>
+            {converting ? (
+              <div className="mt-4" role="status">
+                <p className="text-[0.9375rem] text-ink-deep">Copying images… {converting.done} of {converting.total}</p>
+                <progress max={Math.max(1, converting.total)} value={converting.done} className="mt-1 h-2 w-full accent-ink" />
+              </div>
+            ) : (
+              <Button variant="secondary" className="mt-4" disabled={busy} onClick={() => setConfirming(true)}>
+                <Pencil className="size-5" /> Make it editable
+              </Button>
+            )}
+          </Panel>
         </div>
       </div>
+      {confirming ? (
+        <Dialog label="Make it editable" onClose={() => setConfirming(false)}>
+          <h2 className="font-display text-heading font-bold text-ink-deep">Make {book.title} editable?</h2>
+          <p className="mt-2 text-graphite">
+            Its pages and details are copied into your catalog. Children’s colorings stay, and it keeps its place in the library
+            {status === 'published' ? ' (it’s hidden for a minute or so while the images copy)' : ''}. The built-in copy is no longer shown to families.
+            If you delete the book later, it goes back to the built-in one, hidden.
+          </p>
+          <div className="mt-6 flex flex-col gap-3">
+            <Button onClick={() => void convert()}>Make it editable</Button>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </div>
+        </Dialog>
+      ) : null}
     </>
   )
 }
@@ -196,6 +243,7 @@ function CatalogEditor({ book, onChange }: { book: CatalogBook; onChange: (b: Ca
   const saved = useMemo(() => JSON.stringify({ d: detailsFromMeta(meta), p: book.pages }), [meta, book.pages])
   const dirty = JSON.stringify({ d: details, p: pages }) !== saved
   const missing = missingImages(book)
+  const builtIn = book.fromBundled ? BUNDLED_BOOKS.find((b) => b.id === book.id) : undefined
   const removed = book.pages.filter((p) => !pages.some((x) => x.id === p.id))
 
   async function run(kind: NonNullable<typeof busy>, fn: () => Promise<CatalogBook | void>, done?: string) {
@@ -237,19 +285,43 @@ function CatalogEditor({ book, onChange }: { book: CatalogBook; onChange: (b: Ca
     )
   }
 
-  function movePage(id: string, by: number) {
+  /** Puts the coloring pages in this order (covers stay first and last). */
+  function reorderPages(ids: string[]) {
     setPages((list) => {
-      const lineArt = list.filter((p) => p.kind === 'line-art')
-      const i = lineArt.findIndex((p) => p.id === id)
-      const j = i + by
-      if (i < 0 || j < 0 || j >= lineArt.length) return list
-      ;[lineArt[i], lineArt[j]] = [lineArt[j], lineArt[i]]
-      return [...list.filter((p) => p.kind === 'front-cover'), ...lineArt, ...list.filter((p) => p.kind === 'back-cover')]
+      const art = ids.map((id) => list.find((p) => p.id === id)).filter((p): p is CatalogPage => !!p)
+      return [...list.filter((p) => p.kind === 'front-cover'), ...art, ...list.filter((p) => p.kind === 'back-cover')]
     })
   }
 
   const cover = book.pages.find((p) => p.kind === 'front-cover')
   const lineArt = pages.filter((p) => p.kind === 'line-art')
+  const reorder = useReorder(
+    lineArt.map((p) => p.id),
+    reorderPages,
+    (id) => pages.find((p) => p.id === id)?.title ?? 'page',
+    busy === null,
+  )
+
+  // The PDFs the saved pages came from. Deleting one removes its pages (until Save, when Undo can bring them back).
+  const sources = useMemo(() => {
+    const groups: Array<{ name: string | null; pages: CatalogPage[] }> = []
+    for (const p of book.pages) {
+      const name = p.source ?? null
+      const g = groups.find((x) => x.name === name)
+      if (g) g.pages.push(p)
+      else groups.push({ name, pages: [p] })
+    }
+    return groups
+  }, [book.pages])
+  const stillThere = (id: string) => pages.some((x) => x.id === id)
+  const removeSource = (ids: string[]) => setPages((list) => list.filter((x) => !ids.includes(x.id)))
+  const restoreSource = (group: CatalogPage[]) =>
+    setPages((list) => {
+      const have = new Set(list.map((x) => x.id))
+      const merged = [...list, ...group.filter((p) => !have.has(p.id))]
+      const rank = (k: CatalogPage['kind']) => (k === 'front-cover' ? 0 : k === 'back-cover' ? 2 : 1)
+      return merged.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p.kind) - rank(b.p.kind) || a.i - b.i).map((x) => x.p)
+    })
   const isPublished = book.status === 'published'
 
   return (
@@ -277,7 +349,17 @@ function CatalogEditor({ book, onChange }: { book: CatalogBook; onChange: (b: Ca
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <span>
             {missing.length} {missing.length === 1 ? 'page is' : 'pages are'} missing images ({missing.map((p) => p.title).join(', ')}). The upload
-            didn’t finish. Remove those pages, or delete this draft and upload the PDF again.
+            didn’t finish. Remove those pages (or their PDF below), or delete this draft and upload the book again.
+            {builtIn ? (
+              <button
+                type="button"
+                className="ml-2 font-semibold underline"
+                disabled={busy !== null}
+                onClick={() => run('save', () => convertBuiltIn(builtIn, () => {}), 'Copied the built-in images again.')}
+              >
+                Copy the built-in images again
+              </button>
+            ) : null}
           </span>
         </p>
       ) : null}
@@ -288,10 +370,89 @@ function CatalogEditor({ book, onChange }: { book: CatalogBook; onChange: (b: Ca
             <BookDetailsFields value={details} onChange={setDetails} disabled={busy !== null} categories={CATEGORIES} />
           </Panel>
 
+          <Panel
+            title="PDFs"
+            aside={
+              dirty ? (
+                <span className="text-[0.875rem] text-graphite">Save your changes to add PDFs</span>
+              ) : (
+                <ButtonLink to={`/admin/books/${book.id}/add`} variant="secondary" className="min-h-10 px-4">
+                  <Plus className="size-4" /> Add PDFs
+                </ButtonLink>
+              )
+            }
+          >
+            <ul className="flex flex-col divide-y divide-frost">
+              {sources.map((g) => {
+                const ids = g.pages.map((p) => p.id)
+                const gone = g.pages.every((p) => !stillThere(p.id))
+                const art = g.pages.filter((p) => p.kind === 'line-art')
+                const wouldEmpty = lineArt.every((p) => ids.includes(p.id))
+                const label = g.name ?? 'Original upload'
+                return (
+                  <li key={g.name ?? '·'} className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 py-3', gone && 'opacity-60')}>
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-frost text-ink">
+                      <FileText className="size-5" />
+                    </span>
+                    <div className="min-w-0 flex-1 basis-48">
+                      <p className={cn('truncate font-semibold text-ink-deep', gone && 'line-through')} title={label}>
+                        {label}
+                      </p>
+                      <p className="text-[0.9375rem] text-graphite">
+                        {art.length} {art.length === 1 ? 'page' : 'pages'} to color
+                        {g.pages.some((p) => p.kind === 'front-cover') ? ', front cover' : ''}
+                        {g.pages.some((p) => p.kind === 'back-cover') ? ', back cover' : ''}
+                      </p>
+                    </div>
+                    <div className="hidden gap-1 sm:flex" aria-hidden>
+                      {g.pages.slice(0, 5).map((p) => (
+                        <img
+                          key={p.id}
+                          src={catalogImageUrl(book.id, `${p.id}-thumb`, book.version)}
+                          alt=""
+                          loading="lazy"
+                          className="h-12 rounded-[2px] bg-white shadow-paper"
+                          style={{ aspectRatio: `${meta.pageSize.width} / ${meta.pageSize.height}` }}
+                        />
+                      ))}
+                    </div>
+                    {gone ? (
+                      <button type="button" onClick={() => restoreSource(g.pages)} className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-[0.9375rem] font-semibold text-ink hover:bg-frost">
+                        <Undo2 className="size-4" /> Undo
+                      </button>
+                    ) : (
+                      <Button
+                        variant="danger"
+                        className="min-h-10 px-4"
+                        disabled={busy !== null || wouldEmpty}
+                        title={wouldEmpty ? 'A book needs at least one page to color' : undefined}
+                        aria-label={`Delete ${label} from this book`}
+                        onClick={() => removeSource(ids)}
+                      >
+                        <Trash2 className="size-4" /> Delete
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="mt-3 text-[0.875rem] text-graphite">
+              Deleting a PDF removes its pages from the book when you save{isPublished ? ', and children’s coloring of them no longer shows in their gallery' : ''}.
+            </p>
+          </Panel>
+
           <Panel title="Pages to color" aside={<span className="text-[0.875rem] text-graphite">{lineArt.length} pages</span>}>
-            <ol className="flex flex-col divide-y divide-frost">
+            <ol className={cn('flex flex-col divide-y divide-frost', reorder.isDragging && 'cursor-grabbing select-none')}>
               {lineArt.map((p, i) => (
-                <li key={p.id} className="flex items-center gap-3 py-2.5">
+                <li key={p.id} ref={reorder.itemRef(p.id)} className={cn('relative flex items-center gap-3 py-2.5', reorder.dragging(p.id) && 'opacity-40')}>
+                  {reorder.lineBefore(i) ? <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-px z-10 h-1 rounded-full bg-ink" /> : null}
+                  {i === lineArt.length - 1 && reorder.lineAfterLast ? <span aria-hidden className="pointer-events-none absolute inset-x-0 -bottom-px z-10 h-1 rounded-full bg-ink" /> : null}
+                  <button
+                    {...reorder.gripProps(p.id)}
+                    className="-mr-1 grid size-9 shrink-0 cursor-grab place-items-center rounded-lg text-graphite hover:bg-frost hover:text-ink active:cursor-grabbing disabled:opacity-30"
+                  >
+                    <GripVertical className="size-5" />
+                  </button>
                   <img
                     src={catalogImageUrl(book.id, `${p.id}-thumb`, book.version)}
                     alt=""
@@ -309,12 +470,6 @@ function CatalogEditor({ book, onChange }: { book: CatalogBook; onChange: (b: Ca
                     className="min-h-11 min-w-0 flex-1 rounded-xl bg-snow px-3 text-[1rem] text-ink-deep ring-2 ring-transparent outline-none ring-inset hover:ring-mist focus:bg-paper focus:ring-sky"
                   />
                   <span className="flex shrink-0">
-                    <IconButton label={`Move ${p.title} up`} disabled={i === 0 || busy !== null} onClick={() => movePage(p.id, -1)}>
-                      <ChevronUp className="size-4" />
-                    </IconButton>
-                    <IconButton label={`Move ${p.title} down`} disabled={i === lineArt.length - 1 || busy !== null} onClick={() => movePage(p.id, 1)}>
-                      <ChevronDown className="size-4" />
-                    </IconButton>
                     <IconButton
                       label={`Remove ${p.title}`}
                       disabled={lineArt.length === 1 || busy !== null}
@@ -327,6 +482,9 @@ function CatalogEditor({ book, onChange }: { book: CatalogBook; onChange: (b: Ca
                 </li>
               ))}
             </ol>
+            <p className="sr-only" role="status" aria-live="polite">
+              {reorder.announcement}
+            </p>
             {removed.length ? (
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-snow px-4 py-3 text-[0.9375rem]">
                 <span className="text-ink-deep">
@@ -413,7 +571,7 @@ function CatalogEditor({ book, onChange }: { book: CatalogBook; onChange: (b: Ca
           <Panel title="About this book">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[0.9375rem]">
               <dt className="text-graphite">Added</dt>
-              <dd className="text-ink-deep">{book.origin === 'family-import' ? 'Imported by a family' : 'Uploaded from a PDF'}</dd>
+              <dd className="text-ink-deep">{book.fromBundled ? 'Copied from the app' : book.origin === 'family-import' ? 'Imported by a family' : 'Uploaded from a PDF'}</dd>
               <dt className="text-graphite">Created</dt>
               <dd className="text-ink-deep">{formatDate(book.createdAt)}</dd>
               <dt className="text-graphite">Last change</dt>

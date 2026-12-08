@@ -155,6 +155,7 @@ const router = createBrowserRouter([
               { path: 'books', element: <AdminBooks /> },
               { path: 'plans', element: <AdminPlans /> },
               { path: 'books/new', element: <AdminBookUpload /> },
+              { path: 'books/:id/add', element: <AdminBookUpload /> },
               { path: 'books/:id', element: <AdminBookEditor /> },
               { path: 'analytics', element: <AdminAnalytics /> },
               { path: 'emails', element: <AdminEmails /> },

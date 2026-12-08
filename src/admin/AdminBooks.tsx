@@ -93,10 +93,10 @@ export function AdminBooks() {
     <>
       <AdminHeader
         title="Books"
-        intro="Every book families can see, in library order. Upload a PDF to make a new draft; publish it when it’s ready."
+        intro="Every book in the library, in the order families see it."
         actions={
           <ButtonLink to="/admin/books/new">
-            <FileUp className="size-5" /> Upload a PDF
+            <FileUp className="size-5" /> Upload a Book
           </ButtonLink>
         }
       />
@@ -138,7 +138,7 @@ export function AdminBooks() {
           </p>
         ) : shown.length === 0 ? (
           <p className="px-6 py-8 text-graphite">
-            {filter === 'draft' ? 'No drafts. Upload a PDF to start one.' : filter === 'archived' ? 'Nothing archived.' : 'No books yet.'}
+            {filter === 'draft' ? 'No drafts. Upload a book to start one.' : filter === 'archived' ? 'Nothing archived.' : 'No books yet.'}
           </p>
         ) : (
           <ol className="divide-y divide-frost">

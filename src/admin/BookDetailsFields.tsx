@@ -50,19 +50,22 @@ export function BookDetailsFields({
   onChange,
   disabled,
   categories,
+  columns = 2,
 }: {
   value: Details
   onChange: (d: Details) => void
   disabled?: boolean
   categories: string[]
+  /** 1 for a narrow side panel. */
+  columns?: 1 | 2
 }) {
   const id = useId()
   const set = (patch: Partial<Details>) => onChange({ ...value, ...patch })
   return (
-    <div className="mt-4 grid gap-5 sm:grid-cols-2">
+    <div className={cn('mt-4 grid gap-5', columns === 2 && 'sm:grid-cols-2')}>
       <TextField label="Title" value={value.title} disabled={disabled} maxLength={80} onChange={(e) => set({ title: e.target.value })} />
       <TextField label="Subtitle" value={value.subtitle} disabled={disabled} maxLength={120} placeholder="A coloring book for…" onChange={(e) => set({ subtitle: e.target.value })} />
-      <div className="flex flex-col gap-1.5 sm:col-span-2">
+      <div className={cn('flex flex-col gap-1.5', columns === 2 && 'sm:col-span-2')}>
         <label htmlFor={`${id}-desc`} className="font-semibold text-ink-deep">
           Description
         </label>
@@ -91,21 +94,18 @@ export function BookDetailsFields({
         <label htmlFor={`${id}-season`} className="font-semibold text-ink-deep">
           Season
         </label>
-        <select id={`${id}-season`} aria-describedby={`${id}-season-hint`} value={value.season} disabled={disabled} onChange={(e) => set({ season: e.target.value as Season })} className={cn(fieldClass, 'min-h-13')}>
+        <select id={`${id}-season`} value={value.season} disabled={disabled} onChange={(e) => set({ season: e.target.value as Season })} className={cn(fieldClass, 'min-h-13')}>
           {SEASONS.map((s) => (
             <option key={s} value={s}>
               {SEASON_LABELS[s]}
             </option>
           ))}
         </select>
-        <p id={`${id}-season-hint`} className="text-[0.9375rem] text-graphite">
-          Picks the scenes families see with this book. Only winter scenes exist so far; other seasons use them until theirs are made.
-        </p>
       </div>
       <TextField label="Best for ages" value={value.ageRange} disabled={disabled} maxLength={20} placeholder="4–8" onChange={(e) => set({ ageRange: e.target.value })} />
       <TextField
         label="Topics"
-        className="sm:col-span-2"
+        className={columns === 2 ? 'sm:col-span-2' : undefined}
         hint="Separate with commas, e.g. Snow, Animals"
         value={value.tags}
         disabled={disabled}

@@ -23,7 +23,8 @@ export interface AdminBookRow {
 
 export function bookRows(catalog: CatalogBook[]): AdminBookRow[] {
   const byId = new Map(catalog.map((b) => [b.id, b]))
-  const rows: AdminBookRow[] = BUNDLED_BOOKS.map((b, i) => {
+  // A built-in book the owner converted is listed as the catalog book that replaced it.
+  const rows: AdminBookRow[] = BUNDLED_BOOKS.filter((b) => (byId.get(b.id)?.origin ?? 'bundled') === 'bundled').map((b, i) => {
     const s = byId.get(b.id)
     return {
       id: b.id,

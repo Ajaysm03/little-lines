@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router'
 import { FlipBook, type FlipBookHandle, type FlipPage, type FlipView } from '../components/FlipBook'
 import { cn, Spinner } from '../components/ui'
 import { BUNDLED_BOOKS, type Book } from '../content/books'
-import { api } from '../data/api'
+import { api, ApiError } from '../data/api'
 import { visiblePages } from '../lib/spread'
 import { useTitle } from '../lib/useTitle'
 import { catalogToBook } from '../state/library-store'
@@ -20,11 +20,14 @@ export function AdminBookPreview() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (bundled) return
     api
       .adminBook(id)
       .then((b) => setBook(catalogToBook(b)))
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Couldn’t load the book.'))
+      .catch((err: unknown) => {
+        // A built-in book that was never converted has no catalog row: show the one in the app.
+        if (bundled && err instanceof ApiError && err.status === 404) return
+        setError(err instanceof Error ? err.message : 'Couldn’t load the book.')
+      })
   }, [id, bundled])
 
   useTitle(book ? `Preview: ${book.title}` : 'Preview')

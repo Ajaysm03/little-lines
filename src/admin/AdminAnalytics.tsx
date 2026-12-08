@@ -100,7 +100,7 @@ export function AdminAnalytics() {
     <>
       <AdminHeader
         title="Analytics"
-        intro="How families find and use Little Lines. A family is active on a day when they open a book, turn pages or color."
+        intro="How families find and use Little Lines."
         actions={
           <div role="group" aria-label="Date range" className="flex flex-wrap gap-2">
             {RANGES.map((x) => (

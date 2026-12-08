@@ -38,6 +38,8 @@ export interface CatalogPage {
   id: string
   kind: 'front-cover' | 'line-art' | 'back-cover'
   title: string
+  /** The PDF this page came from (owner view only); null for pages from before PDFs were tracked. */
+  source?: string | null
 }
 
 export interface CatalogMeta {
@@ -64,15 +66,21 @@ export interface CatalogBook {
   updatedAt: number
   publishedAt: number | null
   sourceUserId?: string | null
+  /** A built-in book converted to a catalog book (the catalog copy replaces the built-in one). */
+  fromBundled?: boolean
   /** null for books that come with the app. */
   meta: CatalogMeta | null
   pages: CatalogPage[]
+  /** Owner only: the first page number this book has never used (new pages are numbered from it). */
+  nextPageNo?: number
   /** Owner only: uploaded image keys ("bookId/pageId", "bookId/pageId-thumb"). */
   images?: string[]
 }
 
 export interface FamilyCatalog {
   books: CatalogBook[]
+  /** Built-in books the catalog has taken over; the app hides its own copy of these. */
+  replaced?: string[]
   bundled: Array<{ id: string; status: CatalogStatus; tier: CatalogTier; sortOrder: number; publishedAt: number | null }>
 }
 
@@ -243,6 +251,8 @@ export const api = {
     }),
   adminBookStatus: (id: string, status: CatalogStatus, bundledTitle?: string) =>
     sendJson<CatalogBook>('PUT', `/api/admin/books/${id}/status`, { status, bundledTitle }),
+  adminConvertBook: (id: string, body: { meta: CatalogMeta; pages: CatalogPage[] }) =>
+    sendJson<{ book: CatalogBook; restoreStatus: CatalogStatus }>('POST', `/api/admin/books/${id}/convert`, body),
   adminBookTier: (id: string, tier: CatalogTier, bundledTitle?: string) => sendJson<CatalogBook>('PUT', `/api/admin/books/${id}/tier`, { tier, bundledTitle }),
   adminBookOrder: (ids: string[], bundled: Record<string, string>) => sendJson<{ ok: true }>('PUT', '/api/admin/books/order', { ids, bundled }),
   adminDeleteBook: (id: string, confirmTitle: string) => sendJson<{ ok: true }>('DELETE', `/api/admin/books/${id}`, { confirmTitle }),

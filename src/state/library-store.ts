@@ -79,8 +79,10 @@ export function catalogToBook(b: CatalogBook): Book | null {
 /** Bundled books (unless the owner hid them) and published catalog books, in the owner's order; old family imports last. */
 export function mergeLibrary(catalog: FamilyCatalog | null, imported: Book[]): Book[] {
   const settings = new Map((catalog?.bundled ?? []).map((b) => [b.id, b]))
+  const replaced = new Set(catalog?.replaced ?? [])
   const entries: Array<{ book: Book; order: number }> = []
   BUNDLED_BOOKS.forEach((b, i) => {
+    if (replaced.has(b.id)) return
     const s = settings.get(b.id)
     if (s && s.status !== 'published') return
     entries.push({ book: { ...b, tier: s?.tier ?? 'free', publishedAt: null }, order: s?.sortOrder ?? i - 1000 })

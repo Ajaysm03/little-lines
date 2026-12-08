@@ -123,7 +123,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
     }
     if (path.startsWith('/api/admin/')) {
       const actor = await requireOwner(user.id)
-      const bookPath = path.match(/^\/api\/admin\/books\/([a-z0-9-]{2,64})(\/(image|status|tier|announce))?$/)
+      const bookPath = path.match(/^\/api\/admin\/books\/([a-z0-9-]{2,64})(\/(image|status|tier|announce|convert))?$/)
       if (path === '/api/admin/emails' && req.method === 'GET') return json(res, 200, await emails.emailOverview())
       if (path === '/api/admin/emails/preview' && req.method === 'GET') {
         const mail = await emails.preview(url.searchParams.get('kind'), 'family@example.com', actor.id, url.searchParams.get('bookId'))
@@ -175,6 +175,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
           const body = (await readJson(req)) as { status?: unknown; bundledTitle?: string }
           return json(res, 200, await catalog.setStatus(actor, id, body.status, body.bundledTitle))
         }
+        if (sub === 'convert' && req.method === 'POST') return json(res, 200, await catalog.convertBundled(actor, id, (await readJson(req)) as { meta?: unknown; pages?: unknown }))
         if (sub === 'announce' && req.method === 'GET') return json(res, 200, await emails.announcementStatus(id))
         if (sub === 'announce' && req.method === 'POST') return json(res, 200, await emails.announceBook(actor, id))
         if (sub === 'tier' && req.method === 'PUT') {

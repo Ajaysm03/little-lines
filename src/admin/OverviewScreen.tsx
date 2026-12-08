@@ -38,7 +38,7 @@ export function OverviewScreen() {
 
   return (
     <>
-      <AdminHeader title="Overview" intro="Every family using Little Lines. Coloring activity covers the last 60 days." />
+      <AdminHeader title="Overview" intro="Every family using Little Lines, over the last 60 days." />
       {overview.state === 'loading' ? (
         <p className="mt-10 flex items-center gap-3 text-graphite" role="status">
           <Spinner className="size-5" /> Loading families…

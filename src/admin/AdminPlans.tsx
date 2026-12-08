@@ -56,7 +56,7 @@ export function AdminPlans() {
     <>
       <AdminHeader
         title="Plans"
-        intro="Free, Trial or Premium for each family. Trial and Premium unlock Premium books; when their end date passes, the family is on Free again automatically."
+        intro="Free, Trial or Premium for each family."
       />
       {notice ? (
         <p role="status" className="mt-5 rounded-2xl bg-meadow/12 px-4 py-3 text-[0.9375rem] text-ink-deep">

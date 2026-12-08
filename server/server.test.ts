@@ -268,7 +268,7 @@ describe('server', () => {
     const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3])
     for (const key of ['front-cover', 'front-cover-thumb', 'p01', 'p01-thumb', 'p02', 'p02-thumb'])
       expect((await owner(`/api/admin/books/${id}/image?key=${key}`, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png })).status).toBe(200)
-    expect((await owner(`/api/admin/books/${id}/image?key=p09`, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png })).status).toBe(404)
+    expect((await owner(`/api/admin/books/${id}/image?key=p500`, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png })).status).toBe(404)
     expect((await family(`/api/catalog/image?key=${id}/p01`)).status).toBe(404)
     expect((await owner(`/api/catalog/image?key=${id}/p01`)).status).toBe(200)
 
@@ -318,6 +318,120 @@ describe('server', () => {
     expect(log.entries.map((e: { action: string }) => e.action)).toEqual([
       'book.deleted', 'book.archived', 'book.published', 'book.unpublished', 'book.reordered', 'book.tier_changed', 'book.updated', 'book.published', 'book.created',
     ])
+  })
+
+  it('adds pages from more PDFs to a book, tracks each PDF, and never reuses a page number', async () => {
+    const owner = browser()
+    await owner('/api/auth/sign-in/username', { method: 'POST', json: { username: 'boss', password: 'owner-password-2' } })
+    const png = new Uint8Array([137, 80, 78, 71, 3])
+    const put = (id: string, key: string) => owner(`/api/admin/books/${id}/image?key=${key}`, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png })
+    const meta = { title: 'Farm Friends', category: 'Animals', pageSize: { width: 1600, height: 2263 } }
+    const base = [
+      { id: 'front-cover', kind: 'front-cover', title: 'Front cover', source: 'Front Cover.pdf' },
+      { id: 'p01', kind: 'line-art', title: 'Cow', source: 'Animals.pdf' },
+      { id: 'p02', kind: 'line-art', title: 'Hen', source: 'Animals.pdf' },
+    ]
+    const created = await (await owner('/api/admin/books', { method: 'POST', json: { meta, pages: base } })).json()
+    const id: string = created.id
+    expect(created.pages.map((p: { source: string }) => p.source)).toEqual(['Front Cover.pdf', 'Animals.pdf', 'Animals.pdf'])
+    expect(created.nextPageNo).toBe(3)
+    for (const key of ['front-cover', 'front-cover-thumb', 'p01', 'p01-thumb', 'p02', 'p02-thumb']) await put(id, key)
+
+    // Pages can't be added before their images are there.
+    const more = [...base, { id: 'p03', kind: 'line-art', title: 'Pig', source: 'Barn.pdf' }, { id: 'p04', kind: 'line-art', title: 'Goat', source: 'Barn.pdf' }]
+    const early = await owner(`/api/admin/books/${id}`, { method: 'PUT', json: { pages: more } })
+    expect(early.status).toBe(400)
+    expect((await early.json()).error).toMatch(/Pig, Goat/)
+    // Images for the next page numbers are accepted ahead of time; far-off ones and used-up cover slots aren't invented.
+    for (const key of ['p03', 'p03-thumb', 'p04', 'p04-thumb']) expect((await put(id, key)).status).toBe(200)
+    expect((await put(id, 'p500')).status).toBe(404)
+    const added = await (await owner(`/api/admin/books/${id}`, { method: 'PUT', json: { pages: more } })).json()
+    expect(added.pages.map((p: { id: string }) => p.id)).toEqual(['front-cover', 'p01', 'p02', 'p03', 'p04'])
+    expect(added.nextPageNo).toBe(5)
+
+    // Delete the Barn PDF: its pages and images go, but p03 and p04 are never handed out again.
+    const withoutBarn = await (await owner(`/api/admin/books/${id}`, { method: 'PUT', json: { pages: added.pages.filter((p: { source: string }) => p.source !== 'Barn.pdf') } })).json()
+    expect(withoutBarn.pages).toHaveLength(3)
+    expect(withoutBarn.images).not.toContain(`${id}/p03`)
+    expect(withoutBarn.nextPageNo).toBe(5)
+    expect((await put(id, 'p03')).status).toBe(404) // a used-up number can't even be staged
+    const reuse = await owner(`/api/admin/books/${id}`, { method: 'PUT', json: { pages: [...withoutBarn.pages, { id: 'p03', kind: 'line-art', title: 'Again', source: 'Barn.pdf' }] } })
+    expect(reuse.status).toBe(400)
+    expect((await reuse.json()).error).toMatch(/new page numbers/)
+    for (const key of ['p05', 'p05-thumb']) await put(id, key)
+    const next = await (await owner(`/api/admin/books/${id}`, { method: 'PUT', json: { pages: [...withoutBarn.pages, { id: 'p05', kind: 'line-art', title: 'Sheep', source: 'Field.pdf' }] } })).json()
+    expect(next.pages.at(-1)).toMatchObject({ id: 'p05', source: 'Field.pdf' })
+
+    // Families see the pages but never the PDF names.
+    await owner(`/api/admin/books/${id}/status`, { method: 'PUT', json: { status: 'published' } })
+    const family = browser()
+    await family('/api/auth/sign-in/email', { method: 'POST', json: { email: 'ana@example.test', password: 'new-crayons-1' } })
+    const shown = (await (await family('/api/catalog')).json()).books.find((b: { id: string }) => b.id === id)
+    expect(shown.pages.map((p: { id: string }) => p.id)).toEqual(['front-cover', 'p01', 'p02', 'p05'])
+    expect(JSON.stringify(shown)).not.toContain('.pdf')
+
+    const log = await (await owner('/api/admin/audit?action=book.updated')).json()
+    const summaries = log.entries.map((e: { summary: string }) => e.summary).join(' | ')
+    expect(summaries).toContain('2 pages added from Barn.pdf')
+    expect(summaries).toContain('2 pages removed (Barn.pdf)')
+  })
+
+  it('converts a built-in book into an editable one that keeps its page ids, and goes back when deleted', async () => {
+    const owner = browser()
+    await owner('/api/auth/sign-in/username', { method: 'POST', json: { username: 'boss', password: 'owner-password-2' } })
+    const family = browser()
+    await family('/api/auth/sign-in/email', { method: 'POST', json: { email: 'ana@example.test', password: 'new-crayons-1' } })
+    const png = new Uint8Array([137, 80, 78, 71, 8])
+    const put = (key: string) => owner('/api/admin/books/cozy-christmas/image?key=' + key, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png })
+    await owner('/api/admin/books/cozy-christmas/status', { method: 'PUT', json: { status: 'published', bundledTitle: 'Cozy Christmas' } })
+    const meta = { title: 'Cozy Christmas', category: 'Holidays', season: 'winter', pageSize: { width: 1600, height: 2263 } }
+    const pages = [
+      { id: 'front-cover', kind: 'front-cover', title: 'Front cover', source: 'Built into the app' },
+      { id: '01-trimming-the-tree', kind: 'line-art', title: 'Trimming the Tree', source: 'Built into the app' },
+      { id: '02-santas-workshop', kind: 'line-art', title: 'Santa’s Workshop', source: 'Built into the app' },
+      { id: '04-skating-on-the-pond-with-woodland', kind: 'line-art', title: 'Skating', source: 'Built into the app' }, // a long id is kept whole
+    ]
+
+    expect((await owner('/api/admin/books/cozy-christmas/convert', { method: 'POST', json: { meta, pages: [{ id: 'x-thumb', kind: 'line-art', title: 'Bad' }] } })).status).toBe(400)
+    expect((await owner('/api/admin/books/cozy-christmas/convert', { method: 'POST', json: { meta, pages: [{ id: 'a'.repeat(41), kind: 'line-art', title: 'Too long' }] } })).status).toBe(400)
+    const converted = await (await owner('/api/admin/books/cozy-christmas/convert', { method: 'POST', json: { meta, pages } })).json()
+    expect(converted.restoreStatus).toBe('published')
+    expect(converted.book).toMatchObject({ origin: 'upload', status: 'draft', fromBundled: true })
+    expect(converted.book.pages.map((p: { id: string }) => p.id)).toEqual(['front-cover', '01-trimming-the-tree', '02-santas-workshop', '04-skating-on-the-pond-with-woodland'])
+
+    // While it copies, families see neither the built-in nor the half-copied book.
+    const during = await (await family('/api/catalog')).json()
+    expect(during.replaced).toContain('cozy-christmas')
+    expect(during.books.some((b: { id: string }) => b.id === 'cozy-christmas')).toBe(false)
+    expect((await owner('/api/admin/books/cozy-christmas/status', { method: 'PUT', json: { status: 'published' } })).status).toBe(400) // images missing
+
+    // Running it again carries on and still says it was published.
+    expect((await (await owner('/api/admin/books/cozy-christmas/convert', { method: 'POST', json: { meta, pages } })).json()).restoreStatus).toBe('published')
+    for (const k of ['front-cover', 'front-cover-thumb', '01-trimming-the-tree', '01-trimming-the-tree-thumb', '02-santas-workshop', '02-santas-workshop-thumb', '04-skating-on-the-pond-with-woodland', '04-skating-on-the-pond-with-woodland-thumb']) expect((await put(k)).status).toBe(200)
+    await owner('/api/admin/books/cozy-christmas/status', { method: 'PUT', json: { status: 'published' } })
+    const live = await (await family('/api/catalog')).json()
+    expect(live.books.find((b: { id: string }) => b.id === 'cozy-christmas').pages).toHaveLength(4)
+    expect(live.bundled.some((b: { id: string }) => b.id === 'cozy-christmas')).toBe(false)
+
+    // It's an ordinary book now: new pages use new numbers, and an old-style id can't be invented.
+    const book = await (await owner('/api/admin/books/cozy-christmas')).json()
+    expect(book.nextPageNo).toBe(1)
+    for (const k of ['p01', 'p01-thumb']) await put(k)
+    const more = await owner('/api/admin/books/cozy-christmas', { method: 'PUT', json: { pages: [...book.pages, { id: 'p01', kind: 'line-art', title: 'New', source: 'More.pdf' }] } })
+    expect(more.status).toBe(200)
+    expect((await owner('/api/admin/books/cozy-christmas', { method: 'PUT', json: { pages: [...book.pages, { id: '03-invented', kind: 'line-art', title: 'No' }] } })).status).toBe(400)
+    expect((await owner('/api/admin/books/cozy-christmas/convert', { method: 'POST', json: { meta, pages } })).status).toBe(200) // resume is allowed while it's still the copy
+
+    // Deleting it goes back to the built-in book, hidden.
+    await owner('/api/admin/books/cozy-christmas/status', { method: 'PUT', json: { status: 'archived' } })
+    expect((await owner('/api/admin/books/cozy-christmas', { method: 'DELETE', json: { confirmTitle: 'Cozy Christmas' } })).status).toBe(200)
+    const after = await (await family('/api/catalog')).json()
+    expect(after.replaced).not.toContain('cozy-christmas')
+    expect(after.bundled.find((b: { id: string }) => b.id === 'cozy-christmas')).toMatchObject({ status: 'draft' })
+    expect((await owner('/api/catalog/image?key=cozy-christmas/front-cover')).status).toBe(404)
+    await owner('/api/admin/books/cozy-christmas/status', { method: 'PUT', json: { status: 'published', bundledTitle: 'Cozy Christmas' } })
+    const actions = (await (await owner('/api/admin/audit?action=book.converted')).json()).entries.map((e: { action: string }) => e.action)
+    expect(actions).toEqual(['book.converted'])
   })
 
   it('moves books families imported into the catalog as drafts, keeping their id and images', async () => {

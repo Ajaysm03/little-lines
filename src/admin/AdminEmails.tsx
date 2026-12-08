@@ -88,7 +88,7 @@ export function AdminEmails() {
 
   return (
     <>
-      <AdminHeader title="Emails" intro="What families get from Little Lines, a preview of each email, and everything sent recently." />
+      <AdminHeader title="Emails" intro="The emails families get, and what was sent." />
       {notice ? (
         <p role="status" className="mt-5 rounded-2xl bg-meadow/12 px-4 py-3 text-[0.9375rem] text-ink-deep">
           {notice}

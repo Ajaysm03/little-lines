@@ -361,6 +361,26 @@ canvas (claude.ai/artifact/Ed96njthfFcrSU2KNa3ToR, private). Scene pictures and 
 
 Each phase is checked in the browser, this file is updated, then work stops for review. Nothing is committed unless asked.
 
+### Owner console: book upload changes (December)
+- "Upload a PDF" is now **Upload a Book**. Several PDFs can be chosen at once and become one book, in the order set
+  (move up/down); each PDF is a card with its pages and a Cover/Color/Back/Skip choice per page. Layout is 2:1 on wide
+  screens, PDFs on the left and the book's details on the right (stacked on phones)
+- Upload errors are per PDF: an unreadable PDF is marked and must be removed before saving; a failed upload is marked in
+  red with its reason and a Retry, the other PDFs still upload, and the draft is kept
+- Every page remembers its source PDF. In the book editor, **PDFs** lists them: Delete a PDF removes its pages (Undo
+  until Save) and **Add PDFs** (/admin/books/:id/add) appends more. New pages are numbered from a counter that never
+  goes backwards, so a deleted page's colorings never attach to a new one; the server only accepts new pages whose
+  images are already uploaded, so a published book never shows an empty page. Families never see the PDF names
+- Built-in books can be converted: on a built-in book's page, **Make it editable** copies its details and pages into the
+  catalog under the same id and the same page ids (so colorings still match), copies the images, and gives it back its
+  status; it's hidden from families while the images copy and resumes if it stops. The catalog copy replaces the
+  built-in one for families; deleting it later returns the built-in book, hidden
+- Compact rows and drag to reorder: each PDF is a one-line row (grip, thumbnail, name and status, and for a one-page PDF its
+  Cover/Color/Back/Skip choice and page title); a multi-page PDF opens a list of its pages. Drag the grip to reorder PDFs,
+  the pages inside a PDF, and the coloring pages in the book editor (pointer events, so mouse, finger and Apple Pencil work;
+  a drop line shows where it lands; the page scrolls near the edges). Keyboard: Alt+Up / Alt+Down on the grip, announced
+  to screen readers. The up/down arrow buttons are gone
+
 ## Ideas for later (coloring)
 Time-lapse replay and video export, stickers and stamps on pages, color-by-number, real-time co-coloring,
 symmetry tool, cloud sync (Supabase) so families share progress across devices.
